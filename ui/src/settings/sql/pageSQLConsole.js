@@ -82,8 +82,10 @@ export function pageSQLConsole(route) {
             "UPDATE ",
             "DELETE ",
             "DROP ",
-            "DETACH ",
-            "PRAGMA ",
+            "TRUNCATE ",
+            "GRANT ",
+            "REVOKE ",
+            "VACUUM ",
         ].find((p) => query.includes(p));
     }
 

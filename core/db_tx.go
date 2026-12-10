@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
 )
 
 // RunInTransaction wraps fn into a transaction for the regular app database.
@@ -25,8 +26,26 @@ func (app *BaseApp) AuxRunInTransaction(fn func(txApp App) error) error {
 func (app *BaseApp) runInTransaction(db dbx.Builder, fn func(txApp App) error, isForAuxDB bool) error {
 	switch txOrDB := db.Unwrap().(type) {
 	case *dbx.Tx:
-		// run as part of the already existing transaction
-		return fn(app)
+		// PostgreSQL errors abort the transaction until rollback. Isolate a
+		// nested callback so callers can catch its error and keep working.
+		name := "pb_sp_" + security.PseudorandomStringWithAlphabet(12, "abcdefghijklmnopqrstuvwxyz")
+		if _, err := db.NewQuery("SAVEPOINT " + name).Execute(); err != nil {
+			return err
+		}
+		nested := app.createTxApp(txOrDB, isForAuxDB)
+		err := fn(nested)
+		if err != nil {
+			_, rollbackErr := db.NewQuery("ROLLBACK TO SAVEPOINT " + name).Execute()
+			_, releaseErr := db.NewQuery("RELEASE SAVEPOINT " + name).Execute()
+			return errors.Join(err, rollbackErr, releaseErr, nested.txInfo.runAfterFuncs(err))
+		}
+		if _, err = db.NewQuery("RELEASE SAVEPOINT " + name).Execute(); err != nil {
+			return errors.Join(err, nested.txInfo.runAfterFuncs(err))
+		}
+		if app.txInfo != nil {
+			app.txInfo.OnComplete(nested.txInfo.runAfterFuncs)
+		}
+		return nil
 	case *dbx.DB:
 		var txApp *BaseApp
 		txErr := txOrDB.TransactionalContext(app.Context(), nil, func(tx *dbx.Tx) error {

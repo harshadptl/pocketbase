@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"log/slog"
 	"strconv"
 	"strings"
 
@@ -100,7 +99,7 @@ func (app *BaseApp) SyncRecordTableSchema(newCollection *Collection, oldCollecti
 			// This way we are always doing 1 more rename operation but it provides better less ambiguous experience.
 
 			if oldField == nil {
-				tempName := field.GetName() + security.PseudorandomString(5)
+				tempName := "pb_temp_" + security.PseudorandomString(15)
 				toRename[tempName] = field.GetName()
 
 				// add
@@ -109,7 +108,7 @@ func (app *BaseApp) SyncRecordTableSchema(newCollection *Collection, oldCollecti
 					return fmt.Errorf("failed to add column %s - %w", field.GetName(), err)
 				}
 			} else if oldField.GetName() != field.GetName() {
-				tempName := field.GetName() + security.PseudorandomString(5)
+				tempName := "pb_temp_" + security.PseudorandomString(15)
 				toRename[tempName] = field.GetName()
 
 				// rename
@@ -140,13 +139,6 @@ func (app *BaseApp) SyncRecordTableSchema(newCollection *Collection, oldCollecti
 	})
 	if txErr != nil {
 		return txErr
-	}
-
-	// run optimize per the SQLite recommendations
-	// (https://www.sqlite.org/pragma.html#pragma_optimize)
-	_, optimizeErr := app.NonconcurrentDB().NewQuery("PRAGMA optimize").Execute()
-	if optimizeErr != nil {
-		app.Logger().Warn("Failed to run PRAGMA optimize after record table sync", slog.String("error", optimizeErr.Error()))
 	}
 
 	return nil
@@ -181,29 +173,42 @@ func normalizeSingleVsMultipleFieldChanges(app App, newCollection *Collection, o
 			// update the field column definition
 			// -------------------------------------------------------
 
-			// temporary drop all views to prevent reference errors during the columns renaming
-			// (this is used as an "alternative" to the writable_schema PRAGMA)
+			// PostgreSQL tracks view dependencies. Drop/recreate dependent view
+			// collections around schema changes rather than editing system catalogs.
 			views := []struct {
-				Name string `db:"name"`
-				SQL  string `db:"sql"`
+				Name string
+				SQL  string
 			}{}
-			err := txApp.DB().Select("name", "sql").
-				From("sqlite_master").
-				AndWhere(dbx.NewExp("sql is not null")).
-				AndWhere(dbx.HashExp{"type": "view"}).
-				All(&views)
+			err := txApp.DB().NewQuery(`WITH RECURSIVE dependent_views AS (
+                SELECT v.oid, v.relname AS name, pg_get_viewdef(v.oid, true) AS definition,
+                       1 AS depth, ARRAY[v.oid] AS path
+                FROM pg_class v JOIN pg_namespace n ON n.oid=v.relnamespace
+                WHERE v.relkind='v' AND n.nspname=current_schema() AND EXISTS (
+                    SELECT 1 FROM pg_depend d JOIN pg_rewrite rw ON rw.oid=d.objid
+                    WHERE rw.ev_class=v.oid AND d.classid='pg_rewrite'::regclass
+                      AND d.refclassid='pg_class'::regclass
+                      AND d.refobjid=to_regclass(quote_ident(current_schema()) || '.' || quote_ident({:table})))
+                UNION ALL
+                SELECT v.oid, v.relname, pg_get_viewdef(v.oid,true), dep.depth+1, dep.path || v.oid
+                FROM dependent_views dep JOIN pg_class v ON v.relkind='v'
+                JOIN pg_namespace n ON n.oid=v.relnamespace
+                WHERE n.nspname=current_schema() AND NOT v.oid=ANY(dep.path) AND EXISTS (
+                    SELECT 1 FROM pg_depend d JOIN pg_rewrite rw ON rw.oid=d.objid
+                    WHERE rw.ev_class=v.oid AND d.classid='pg_rewrite'::regclass
+                      AND d.refclassid='pg_class'::regclass AND d.refobjid=dep.oid)
+            ) SELECT name, 'CREATE VIEW ' || quote_ident(name) || ' AS ' || definition AS sql
+              FROM dependent_views GROUP BY name,definition ORDER BY max(depth) DESC`).Bind(dbx.Params{"table": newCollection.Name}).All(&views)
 			if err != nil {
 				return err
 			}
 			for _, view := range views {
-				err = txApp.DeleteView(view.Name)
-				if err != nil {
+				if err = txApp.DeleteView(view.Name); err != nil {
 					return err
 				}
 			}
 
 			originalName := newField.GetName()
-			oldTempName := "_" + newField.GetName() + security.PseudorandomString(5)
+			oldTempName := "pb_old_" + security.PseudorandomString(15)
 
 			// rename temporary the original column to something else to allow inserting a new one in its place
 			_, err = txApp.DB().RenameColumn(newCollection.Name, originalName, oldTempName).Execute()
@@ -218,58 +223,14 @@ func normalizeSingleVsMultipleFieldChanges(app App, newCollection *Collection, o
 			}
 
 			var copyQuery *dbx.Query
-
 			if !isOldMultiple && isNewMultiple {
-				// single -> multiple (convert to array)
 				copyQuery = txApp.DB().NewQuery(fmt.Sprintf(
-					`UPDATE {{%s}} set [[%s]] = (
-							CASE
-								WHEN COALESCE([[%s]], '') = ''
-								THEN '[]'
-								ELSE (
-									CASE
-										WHEN json_valid([[%s]]) AND json_type([[%s]]) == 'array'
-										THEN [[%s]]
-										ELSE json_array([[%s]])
-									END
-								)
-							END
-						)`,
-					newCollection.Name,
-					originalName,
-					oldTempName,
-					oldTempName,
-					oldTempName,
-					oldTempName,
-					oldTempName,
-				))
+					`UPDATE {{%s}} SET [[%s]] = pb_array([[%s]]::text)`,
+					newCollection.Name, originalName, oldTempName))
 			} else {
-				// multiple -> single (keep only the last element)
-				//
-				// note: for file fields the actual file objects are not
-				// deleted allowing additional custom handling via migration
 				copyQuery = txApp.DB().NewQuery(fmt.Sprintf(
-					`UPDATE {{%s}} set [[%s]] = (
-						CASE
-							WHEN COALESCE([[%s]], '[]') = '[]'
-							THEN ''
-							ELSE (
-								CASE
-									WHEN json_valid([[%s]]) AND json_type([[%s]]) == 'array'
-									THEN COALESCE(json_extract([[%s]], '$[#-1]'), '')
-									ELSE [[%s]]
-								END
-							)
-						END
-					)`,
-					newCollection.Name,
-					originalName,
-					oldTempName,
-					oldTempName,
-					oldTempName,
-					oldTempName,
-					oldTempName,
-				))
+					`UPDATE {{%s}} SET [[%s]] = COALESCE(pb_array([[%s]]::text)->>-1, '')`,
+					newCollection.Name, originalName, oldTempName))
 			}
 
 			// copy the normalized values
@@ -285,7 +246,8 @@ func normalizeSingleVsMultipleFieldChanges(app App, newCollection *Collection, o
 			}
 
 			// restore views
-			for _, view := range views {
+			for i := len(views) - 1; i >= 0; i-- {
+				view := views[i]
 				_, err = txApp.DB().NewQuery(view.SQL).Execute()
 				if err != nil {
 					return err

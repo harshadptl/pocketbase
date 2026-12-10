@@ -1,3 +1,8 @@
+> **PostgreSQL fork:** This checkout uses PostgreSQL for fresh installations,
+> not SQLite. See [POSTGRESQL.md](POSTGRESQL.md) for setup, configuration, backup
+> requirements, verification, and known limitations. This is not upstream-supported
+> PostgreSQL support and the legacy SQLite fixture suite is not fully ported.
+
 **⚠️ The repo has moved to https://ganigeorgiev.com/pocketbase/pocketbase.**
 
 ---
@@ -14,7 +19,7 @@
 
 [PocketBase](https://pocketbase.io) is an open source Go backend that includes:
 
-- embedded database (_SQLite_) with **realtime subscriptions**
+- PostgreSQL-backed data with **realtime subscriptions**
 - built-in **files and users management**
 - convenient **Superuser dashboard UI**
 - and simple **REST-ish API**
@@ -101,41 +106,17 @@ To build the minimal standalone executable, like the prebuilt ones in the releas
    _(or to target other platforms use `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build`; see https://go.dev/doc/install/source#environment)_
 4. Start the created executable by running `./base serve`.
 
-Note that the supported build targets by the pure Go SQLite driver at the moment are:
-
-| GOOS    | GOARCH  |
-|---------|---------|
-| darwin  | amd64   |
-| darwin  | arm64   |
-| freebsd | 386     |
-| freebsd | amd64   |
-| freebsd | arm     |
-| freebsd | arm64   |
-| linux   | 386     |
-| linux   | amd64   |
-| linux   | arm     |
-| linux   | arm64   |
-| linux   | loong64 |
-| linux   | ppc64le |
-| linux   | riscv64 |
-| linux   | s390x   |
-| netbsd  | amd64   |
-| openbsd | amd64   |
-| openbsd | arm64   |
-| windows | 386     |
-| windows | amd64   |
-| windows | arm64   |
+The executable requires a configured PostgreSQL server. Set
+`POCKETBASE_DATABASE_URL` before starting it; see [POSTGRESQL.md](POSTGRESQL.md).
+The PostgreSQL driver is pure Go; the old SQLite-specific build target list no
+longer applies.
 
 ### Testing
 
-PocketBase comes with mixed bag of unit and integration tests.
-To run them, use the standard `go test` command:
-
-```sh
-go test ./...
-```
-
-Check also the [Testing guide](http://pocketbase.io/docs/testing) to learn how to write your own custom application tests.
+See [PostgreSQL verification](POSTGRESQL.md#verification) for the dedicated
+integration and query utility suites. The legacy upstream SQLite snapshot tests
+have not all been ported, so `go test ./...` is not currently an acceptance test
+for this fork.
 
 
 ## Security

@@ -12,7 +12,6 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/cmd"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
-	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/list"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/osutils"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/routine"
@@ -55,10 +54,12 @@ type Config struct {
 	DefaultQueryTimeout  time.Duration // default to core.DefaultQueryTimeout (in seconds)
 
 	// optional DB configurations
-	DataMaxOpenConns int                // default to core.DefaultDataMaxOpenConns
-	DataMaxIdleConns int                // default to core.DefaultDataMaxIdleConns
-	AuxMaxOpenConns  int                // default to core.DefaultAuxMaxOpenConns
-	AuxMaxIdleConns  int                // default to core.DefaultAuxMaxIdleConns
+	DataMaxOpenConns int // default to core.DefaultDataMaxOpenConns
+	DataMaxIdleConns int // default to core.DefaultDataMaxIdleConns
+	AuxMaxOpenConns  int // default to core.DefaultAuxMaxOpenConns
+	AuxMaxIdleConns  int // default to core.DefaultAuxMaxIdleConns
+	DatabaseURL      string
+	AuxDatabaseURL   string
 	DBConnect        core.DBConnectFunc // default to core.dbConnect
 }
 
@@ -136,28 +137,12 @@ func NewWithConfig(config Config) *PocketBase {
 		AuxMaxOpenConns:  config.AuxMaxOpenConns,
 		AuxMaxIdleConns:  config.AuxMaxIdleConns,
 		DBConnect:        config.DBConnect,
+		DatabaseURL:      config.DatabaseURL,
+		AuxDatabaseURL:   config.AuxDatabaseURL,
 	})
 
 	// hide the default help command (allow only `--help` flag)
 	pb.RootCmd.SetHelpCommand(&cobra.Command{Hidden: true})
-
-	// https://ganigeorgiev.com/pocketbase/discussions/6136
-	pb.OnBootstrap().Bind(&hook.Handler[*core.BootstrapEvent]{
-		Id: ModerncDepsCheckHookId,
-		Func: func(be *core.BootstrapEvent) error {
-			if err := be.Next(); err != nil {
-				return err
-			}
-
-			// run separately to avoid blocking
-			app := be.App
-			routine.FireAndForget(func() {
-				checkModerncDeps(app)
-			})
-
-			return nil
-		},
-	})
 
 	return pb
 }

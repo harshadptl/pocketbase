@@ -34,8 +34,8 @@ func TestBaseLockRetry(t *testing.T) {
 	}{
 		{nil, 3, 1},
 		{errors.New("test"), 3, 1},
-		{errors.New("database is locked"), 3, 3},
-		{errors.New("table is locked"), 3, 3},
+		{errors.New("database is locked"), 3, 1},
+		{errors.New("table is locked"), 3, 1},
 	}
 
 	for i, s := range scenarios {

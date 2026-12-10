@@ -208,37 +208,47 @@ func (r *RecordFieldResolver) updateQueryWithCollectionListRule(c *Collection, t
 }
 
 func (r *RecordFieldResolver) updateQueryWithDeduplicateConstraint(query *dbx.SelectQuery) {
-	query.Distinct(true)
+	info := query.Info()
+	if len(info.GroupBy) > 0 {
+		return
+	}
+	table := r.baseCollectionAlias
+	if table == "" {
+		table = r.baseCollection.Name
+	}
+	// PostgreSQL allows selecting all columns when grouped by a table's PK.
+	// Views do not expose a PK constraint, so group by all their fields.
+	if r.baseCollection.IsView() {
+		fields := r.baseCollection.Fields.FieldNames()
+		group := make([]string, len(fields))
+		for i, f := range fields {
+			group[i] = "[[" + table + "." + f + "]]"
+		}
+		query.GroupBy(group...)
+	} else {
+		query.GroupBy("[[" + table + ".id]]")
+	}
+	query.Distinct(false)
+	order := make([]string, len(info.OrderBy))
+	for i, raw := range info.OrderBy {
+		expr, direction := strings.TrimSpace(raw), "ASC"
+		upper := strings.ToUpper(expr)
+		if strings.HasSuffix(upper, " DESC") {
+			expr = strings.TrimSpace(expr[:len(expr)-5])
+			direction = "DESC"
+		} else if strings.HasSuffix(upper, " ASC") {
+			expr = strings.TrimSpace(expr[:len(expr)-4])
+		}
+		if strings.EqualFold(expr, "RANDOM()") {
+			order[i] = raw
+			continue
+		}
+		// Pick the first related value in the requested order. array_agg works
+		// for booleans and JSONB as well as text and numbers.
+		order[i] = "(array_agg(" + expr + " ORDER BY " + expr + " " + direction + "))[1] " + direction
+	}
+	query.OrderBy(order...)
 
-	// @todo Research better options for generic rows deduplication.
-	//
-	// Disable the GROUP BY conditional checks for now since it prevents
-	// proper utilization of ORDER BY indexes (and maybe others)
-	// (https://ganigeorgiev.com/pocketbase/discussions/7461)
-
-	// info := query.Info()
-	// if info.Distinct {
-	// 	return
-	// }
-
-	// // already has the group by registered
-	// var groupByCol = r.baseCollection.Name
-	// if r.baseCollectionAlias != "" {
-	// 	groupByCol = r.baseCollectionAlias
-	// }
-	// groupByCol += ".id"
-	// if len(info.GroupBy) > 0 && info.GroupBy[0] == groupByCol {
-	// 	return
-	// }
-
-	// // when deemed safe (GROUP BY could have different execution order compared to DISTINCT),
-	// // prefer GROUP BY to deduplicate only on the id field instead of all columns
-	// // so that the size of a single row wouldn't matter that much
-	// if preferGroupBy(info, groupByCol) {
-	// 	query.GroupBy(groupByCol)
-	// } else {
-	// 	query.Distinct(true)
-	// }
 }
 
 //nolint:unused
@@ -399,6 +409,9 @@ func (r *RecordFieldResolver) loadCollection(collectionNameOrId string) (*Collec
 }
 
 func (r *RecordFieldResolver) registerJoin(tableName string, tableAlias string, on dbx.Expression) error {
+	if on == nil {
+		on = dbx.NewExp("TRUE")
+	}
 	newJoin := &search.Join{
 		TableName:  tableName,
 		TableAlias: tableAlias,

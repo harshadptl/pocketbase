@@ -7,6 +7,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+	"github.com/lib/pq"
 )
 
 // UniqueId checks whether a field string id already exists in the specified table.
@@ -54,6 +55,27 @@ func NormalizeUniqueIndexError(err error, tableOrAlias string, fieldNames []stri
 		return err
 	}
 
+	var pgErr *pq.Error
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.Table == tableOrAlias {
+		normalized := validation.Errors{}
+		// PostgreSQL reports Key (fieldA, fieldB)=(...) in Detail.
+		if start := strings.Index(pgErr.Detail, "Key ("); start >= 0 {
+			detail := pgErr.Detail[start+5:]
+			if end := strings.Index(detail, ")="); end >= 0 {
+				for _, key := range strings.Split(detail[:end], ",") {
+					key = strings.Trim(strings.TrimSpace(key), `"`)
+					for _, name := range fieldNames {
+						if name == key {
+							normalized[name] = validation.NewError("validation_not_unique", "Value must be unique")
+						}
+					}
+				}
+			}
+		}
+		if len(normalized) > 0 {
+			return normalized
+		}
+	}
 	msg := strings.ToLower(err.Error())
 
 	// check for unique constraint failure

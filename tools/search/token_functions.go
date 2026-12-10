@@ -42,22 +42,16 @@ var TokenFunctions = map[string]func(
 			resolvedArgs[i] = resolved
 		}
 
-		lonA := resolvedArgs[0].Identifier
-		latA := resolvedArgs[1].Identifier
-		lonB := resolvedArgs[2].Identifier
-		latB := resolvedArgs[3].Identifier
+		lonA := "pb_number(CAST(" + resolvedArgs[0].Identifier + " AS text))::double precision"
+		latA := "pb_number(CAST(" + resolvedArgs[1].Identifier + " AS text))::double precision"
+		lonB := "pb_number(CAST(" + resolvedArgs[2].Identifier + " AS text))::double precision"
+		latB := "pb_number(CAST(" + resolvedArgs[3].Identifier + " AS text))::double precision"
 
 		return &ResolverResult{
 			NullFallback: NullFallbackDisabled,
-			// the clamping is to prevent floating point rounding errors for values like
-			// "1.0002" that could occur for example when comparing identical points
-			// (see the NULL note for arccosine in https://sqlite.org/lang_mathfunc.html#overview)
-			Identifier: `(6371 * acos(min(1, max(-1, ` +
-				`cos(radians(` + latA + `)) * cos(radians(` + latB + `)) * ` +
-				`cos(radians(` + lonB + `) - radians(` + lonA + `)) + ` +
-				`sin(radians(` + latA + `)) * sin(radians(` + latB + `))` +
-				`))))`,
-			Params: mergeParams(resolvedArgs[0].Params, resolvedArgs[1].Params, resolvedArgs[2].Params, resolvedArgs[3].Params),
+			ValueType:    "number",
+			Identifier:   "pb_geo_distance(" + lonA + "," + latA + "," + lonB + "," + latB + ")",
+			Params:       mergeParams(resolvedArgs[0].Params, resolvedArgs[1].Params, resolvedArgs[2].Params, resolvedArgs[3].Params),
 		}, nil
 	},
 
@@ -107,7 +101,7 @@ var TokenFunctions = map[string]func(
 		// no further arguments
 		if totalArgs == 1 {
 			formatArgResult.NullFallback = NullFallbackEnforced
-			formatArgResult.Identifier = "strftime(" + formatArgResult.Identifier + ")"
+			formatArgResult.Identifier = "pb_strftime(" + formatArgResult.Identifier + ")"
 			return formatArgResult, nil
 		}
 
@@ -153,7 +147,7 @@ var TokenFunctions = map[string]func(
 			return nil, err
 		}
 
-		identifiers = append(identifiers, timeValueArgResult.Identifier)
+		identifiers = append(identifiers, "CAST("+timeValueArgResult.Identifier+" AS text)")
 		if err = concatUniqueParams(result.Params, timeValueArgResult.Params); err != nil {
 			return nil, err
 		}
@@ -166,13 +160,13 @@ var TokenFunctions = map[string]func(
 			}
 		}
 
-		result.Identifier = "strftime(" + strings.Join(identifiers, ",") + ")"
+		result.Identifier = "pb_strftime(" + strings.Join(identifiers, ",") + ")"
 
 		if timeValueArgResult.MultiMatchSubQuery != nil {
 			// replace the regular time-value identifier with the multi-match one
-			identifiers[1] = timeValueArgResult.MultiMatchSubQuery.ValueIdentifier
+			identifiers[1] = "CAST(" + timeValueArgResult.MultiMatchSubQuery.ValueIdentifier + " AS text)"
 			result.MultiMatchSubQuery = timeValueArgResult.MultiMatchSubQuery
-			result.MultiMatchSubQuery.ValueIdentifier = "strftime(" + strings.Join(identifiers, ",") + ")"
+			result.MultiMatchSubQuery.ValueIdentifier = "pb_strftime(" + strings.Join(identifiers, ",") + ")"
 
 			err = concatUniqueParams(result.MultiMatchSubQuery.Params, result.Params)
 			if err != nil {

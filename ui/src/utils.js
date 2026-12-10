@@ -1694,7 +1694,9 @@ const utils = {
         }
 
         // tableName
-        result.tableName = (matches[4] || "").replace(sqlQuoteRegex, "");
+        const tablePair = (matches[4] || "").split(".");
+        result.tableName = tablePair.at(-1).replace(sqlQuoteRegex, "");
+        if (tablePair.length === 2) result.schemaName = tablePair[0].replace(sqlQuoteRegex, "");
 
         // columns
         const rawColumns = (matches[5] || "")
@@ -1704,7 +1706,7 @@ const utils = {
         for (let col of rawColumns) {
             col = col.trim().replaceAll("{PB_TEMP}", ","); // revert temp replacement
 
-            const colRegex = /^([\s\S]+?)(?:\s+collate\s+([\w]+))?(?:\s+(asc|desc))?\s*$/gi;
+            const colRegex = /^([\s\S]+?)(?:\s+collate\s+"?([\w]+)"?)?(?:\s+(asc|desc))?\s*$/gi;
             const colMatches = colRegex.exec(col);
             if (colMatches?.length != 4) {
                 continue;
@@ -1746,13 +1748,10 @@ const utils = {
             result += "IF NOT EXISTS ";
         }
 
-        if (indexParts.schemaName) {
-            result += `\`${indexParts.schemaName}\`.`;
-        }
-
-        result += `\`${indexParts.indexName || "idx_" + app.utils.randomString(10)}\` `;
-
-        result += `ON \`${indexParts.tableName}\` (`;
+        const quote = (name) => '"' + String(name).replaceAll('"', '""') + '"';
+        result += quote(indexParts.indexName || "idx_" + app.utils.randomString(10)) + " ON ";
+        if (indexParts.schemaName) result += quote(indexParts.schemaName) + ".";
+        result += quote(indexParts.tableName) + " (";
 
         const nonEmptyCols = indexParts.columns.filter((col) => !!col?.name);
 
@@ -1769,11 +1768,11 @@ const utils = {
                     item += col.name;
                 } else {
                     // regular identifier
-                    item += "`" + col.name + "`";
+                    item += quote(col.name);
                 }
 
                 if (col.collate) {
-                    item += " COLLATE " + col.collate;
+                    item += " COLLATE " + quote(col.collate.toLowerCase() === "nocase" ? "nocase" : col.collate);
                 }
 
                 if (col.sort) {

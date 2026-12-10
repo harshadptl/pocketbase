@@ -101,7 +101,7 @@ func (validator *collectionValidator) run() error {
 		validation.Field(
 			&validator.new.Name,
 			validation.Required,
-			validation.Length(1, 255),
+			validation.Length(1, 63),
 			validation.By(checkForVia),
 			validation.Match(collectionNameRegex),
 			validation.By(validator.ensureNoSystemNameChange),
@@ -554,14 +554,11 @@ func (cv *collectionValidator) checkIndexes(value any) error {
 
 		// ensure that the index name is not used in another collection
 		var usedTblName string
-		_ = cv.app.ConcurrentDB().Select("tbl_name").
-			From("sqlite_master").
-			AndWhere(dbx.HashExp{"type": "index"}).
-			AndWhere(dbx.NewExp("LOWER([[tbl_name]])!=LOWER({:oldName})", dbx.Params{"oldName": cv.original.Name})).
-			AndWhere(dbx.NewExp("LOWER([[tbl_name]])!=LOWER({:newName})", dbx.Params{"newName": cv.new.Name})).
-			AndWhere(dbx.NewExp("LOWER([[name]])=LOWER({:indexName})", dbx.Params{"indexName": parsed.IndexName})).
-			Limit(1).
-			Row(&usedTblName)
+		_ = cv.app.ConcurrentDB().NewQuery(`SELECT tablename FROM pg_indexes
+            WHERE schemaname = current_schema() AND lower(indexname) = lower({:indexName})
+              AND lower(tablename) != lower({:oldName}) AND lower(tablename) != lower({:newName}) LIMIT 1`).
+			Bind(dbx.Params{"indexName": parsed.IndexName, "oldName": cv.original.Name, "newName": cv.new.Name}).Row(&usedTblName)
+
 		if usedTblName != "" {
 			return validation.Errors{
 				strconv.Itoa(i): validation.NewError(

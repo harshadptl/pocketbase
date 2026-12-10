@@ -29,9 +29,9 @@ func (s *SortField) BuildExpr(fieldResolver FieldResolver) (string, error) {
 		return "RANDOM()", nil
 	}
 
-	// special case for the builtin SQLite rowid column
+	// special case for the legacy @rowid sort alias (PostgreSQL uses the primary key)
 	if s.Name == rowidSortKey {
-		return fmt.Sprintf("[[_rowid_]] %s", s.Direction), nil
+		return fmt.Sprintf("[[id]] %s", s.Direction), nil
 	}
 
 	result, err := fieldResolver.Resolve(s.Name)
