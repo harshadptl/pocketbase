@@ -1,14 +1,13 @@
 package core_test
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 )
 
 func TestJSONFieldBaseMethods(t *testing.T) {
@@ -185,7 +184,7 @@ func TestJSONFieldValidateValue(t *testing.T) {
 
 	for _, s := range scenarios {
 		t.Run(s.name, func(t *testing.T) {
-			err := s.field.ValidateValue(context.Background(), app, s.record())
+			err := s.field.ValidateValue(app, s.record())
 
 			hasErr := err != nil
 			if hasErr != s.expectError {
@@ -257,7 +256,7 @@ func TestJSONFieldValidateSettings(t *testing.T) {
 
 	for _, s := range scenarios {
 		t.Run(s.name, func(t *testing.T) {
-			errs := s.field().ValidateSettings(context.Background(), app, collection)
+			errs := s.field().ValidateSettings(app, collection)
 
 			tests.TestValidationErrors(t, errs, s.expectErrors)
 		})

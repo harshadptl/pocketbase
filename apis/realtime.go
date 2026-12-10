@@ -10,15 +10,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/dbx"
-	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/hook"
-	"github.com/pocketbase/pocketbase/tools/picker"
-	"github.com/pocketbase/pocketbase/tools/router"
-	"github.com/pocketbase/pocketbase/tools/routine"
-	"github.com/pocketbase/pocketbase/tools/search"
-	"github.com/pocketbase/pocketbase/tools/subscriptions"
+	"ganigeorgiev.com/pocketbase/dbx"
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/picker"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/routine"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/search"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/subscriptions"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -28,7 +28,8 @@ const clientsChunkSize = 150
 // RealtimeClientAuthKey is the name of the realtime client store key that holds its auth state.
 const RealtimeClientAuthKey = "auth"
 
-// RealtimeClientIPKey is the name of the realtime client store key that holds the IP of the connected client.
+// RealtimeClientIPKey is the name of the realtime client store key
+// that holds the IP of the client that initiliazed the realtime connection.
 const RealtimeClientIPKey = "pbRealtimeClientIP"
 
 // bindRealtimeApi registers the realtime api endpoints.
@@ -60,7 +61,7 @@ func realtimeConnect(e *core.RequestEvent) error {
 
 	e.Response.Header().Set("Content-Type", "text/event-stream")
 	e.Response.Header().Set("Cache-Control", "no-store")
-	// https://github.com/pocketbase/pocketbase/discussions/480#discussioncomment-3657640
+	// https://ganigeorgiev.com/pocketbase/discussions/480#discussioncomment-3657640
 	// https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering
 	e.Response.Header().Set("X-Accel-Buffering", "no")
 
@@ -198,21 +199,6 @@ func realtimeSetSubscriptions(e *core.RequestEvent) error {
 	client, err := e.App.SubscriptionsBroker().ClientById(form.ClientId)
 	if err != nil {
 		return e.NotFoundError("Missing or invalid client id.", err)
-	}
-
-	// for just in case to prevent someone changing a guest subscription
-	//
-	// note1: this is an extra precaution against clientId bruteforce attempts
-	// for installations allowing longer realtime connections duration
-	//
-	// note2: custom registered clients (aka. those without IP in the store)
-	// are excluded from the check for backward compatibility
-	clientIP, _ := client.Get(RealtimeClientIPKey).(string)
-	if clientIP != "" && clientIP != e.RealIP() {
-		return e.BadRequestError(
-			"Invalid realtime client.",
-			errors.New("the subscription request IP doesn't match with the realtime client IP"),
-		)
 	}
 
 	// for now allow only guest->auth upgrades and any other auth change is forbidden
@@ -661,7 +647,7 @@ func realtimeBroadcastRecord(app core.App, action string, record *core.Record, d
 						// can be reused here too to avoid eventual future
 						// discrepencies in the record event data
 						//
-						// https://github.com/pocketbase/pocketbase/issues/7721
+						// https://ganigeorgiev.com/pocketbase/discussions/7721
 						// -------------------------------------------
 
 						// enable hidden fields for superuser subscribers

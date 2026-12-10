@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"context"
 	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -10,7 +9,7 @@ import (
 	"fmt"
 	"slices"
 
-	validation "github.com/pocketbase/ozzo-validation/v4"
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
 	"github.com/spf13/cast"
 )
 
@@ -180,7 +179,6 @@ func (app *BaseApp) ImportCollections(toImport []map[string]any, deleteMissing b
 			}
 
 			validator := newCollectionValidator(
-				context.Background(),
 				txApp,
 				imported,
 				original,

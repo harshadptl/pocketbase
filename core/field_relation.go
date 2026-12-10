@@ -1,13 +1,12 @@
 package core
 
 import (
-	"context"
 	"database/sql/driver"
 
-	"github.com/pocketbase/dbx"
-	validation "github.com/pocketbase/ozzo-validation/v4"
-	"github.com/pocketbase/pocketbase/tools/list"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"ganigeorgiev.com/pocketbase/dbx"
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/list"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 )
 
 func init() {
@@ -195,7 +194,7 @@ func (f *RelationField) DriverValue(record *Record) (driver.Value, error) {
 }
 
 // ValidateValue implements [Field.ValidateValue] interface method.
-func (f *RelationField) ValidateValue(ctx context.Context, app App, record *Record) error {
+func (f *RelationField) ValidateValue(app App, record *Record) error {
 	ids := list.ToUniqueStringSlice(record.GetRaw(f.Name))
 	if len(ids) == 0 {
 		if f.Required {
@@ -237,8 +236,8 @@ func (f *RelationField) ValidateValue(ctx context.Context, app App, record *Reco
 }
 
 // ValidateSettings implements [Field.ValidateSettings] interface method.
-func (f *RelationField) ValidateSettings(ctx context.Context, app App, collection *Collection) error {
-	return validation.ValidateStruct(f,
+func (f *RelationField) ValidateSettings(app App, collection *Collection) error {
+	return validation.ValidateStructWithContext(app.Context(), f,
 		validation.Field(&f.Id, validation.By(DefaultFieldIdValidationRule)),
 		validation.Field(&f.Name, validation.By(DefaultFieldNameValidationRule)),
 		validation.Field(&f.Help, validation.By(DefaultFieldHelpValidationRule)),
@@ -287,7 +286,7 @@ func (f *RelationField) checkCollectionId(app App, collection *Collection) valid
 		}
 
 		// allow only views to have relations to other views
-		// (see https://github.com/pocketbase/pocketbase/issues/3000)
+		// (see https://ganigeorgiev.com/pocketbase/discussions/3000)
 		if !collection.IsView() && relCollection.IsView() {
 			return validation.NewError(
 				"validation_relation_field_non_view_base_collection",

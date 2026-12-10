@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,9 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/pocketbase/pocketbase/tools/archive"
-	"github.com/pocketbase/pocketbase/tools/osutils"
-	"github.com/pocketbase/pocketbase/tools/security"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/archive"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/osutils"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
 )
 
 // RestoreBackup restores the backup with the specified name and restarts
@@ -46,8 +45,8 @@ import (
 //
 // Note that if your pb_data has custom network mounts as subdirectories, then
 // it is possible the restore to fail during the `os.Rename` operations
-// (see https://github.com/pocketbase/pocketbase/issues/4647).
-func (app *BaseApp) RestoreBackup(ctx context.Context, name string) error {
+// (see https://ganigeorgiev.com/pocketbase/discussions/4647).
+func (app *BaseApp) RestoreBackup(name string) error {
 	if app.Store().Has(StoreKeyActiveBackup) {
 		return errors.New("try again later - another backup/restore operation has already been started")
 	}
@@ -57,7 +56,6 @@ func (app *BaseApp) RestoreBackup(ctx context.Context, name string) error {
 
 	event := new(BackupEvent)
 	event.App = app
-	event.Context = ctx
 	event.Name = name
 	// default root dir entries to exclude from the backup restore
 	event.Exclude = []string{LocalBackupsDirName, LocalTempDirName, LocalAutocertCacheDirName, lostFoundDirName}
@@ -79,8 +77,6 @@ func (app *BaseApp) RestoreBackup(ctx context.Context, name string) error {
 			return err
 		}
 		defer fsys.Close()
-
-		fsys.SetContext(e.Context)
 
 		if ok, _ := fsys.Exists(name); !ok {
 			return fmt.Errorf("missing or invalid backup file %q to restore", name)

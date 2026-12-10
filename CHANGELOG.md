@@ -1,6 +1,171 @@
+## v0.43.1
+
+- Disallow expand of hidden `relation` fields for non-superusers.
+    This was reported as security issue by LLM bot but it is treated as regular bug fix because it has little to no implications _(we already require the user to satisfy the View API rule of the related collection on expand enriching)_.
+    The new extra checks simply prevent exposing that X is related to Y via hidden `relation` field for the case when the user has access to both records.
+    ⚠️ The fix required minor breaking change to the definition of the last optional custom function argument of `app.ExpandRecord(record, expands, optFetchFunc)`/`app.ExpandRecords(records, expands, optFetchFunc)`:
+    ```go
+    // old
+    optFetchFunc func(relCollection *core.Collection, relIds []string) ([]*Record, error)
+
+    // new (you can access the related collection via relField.CollectionId)
+    // note that for back-relations relField is a "fake" field constructed only for the expand
+    optFetchFunc func(relField *core.RelationField, relIds []string) ([]*Record, error)
+    ```
+
+- Fixed UI logs "Load more" overlap on heavy logging.
+
+- Bumped `modernc.org/sqlite` to 1.64.0 _(minor performance improvements)_.
+
+- Bumped `golang.org/x/*` dependencies and use Go 1.27.5 to generate the prebuilt binaries since it has some [minor security fixes](https://groups.google.com/g/golang-announce/c/m-SiZ8ZdQyI/m/aUSQXs10AQA) _(mostly resource exhaustion related)_.
+
+
+## v0.43.0
+
+- Added new `app.Context()` and `app.WithContext(ctx)` methods to normalize how `context.Context` is passed to the `core.App` related methods ([#8374](https://ganigeorgiev.com/pocketbase/discussions/8374)).
+    ⚠️ To avoid duplication and ambiguity, the following minor breaking changes were introduced:
+    ```
+    // removed core.App methods
+    app.DeleteWithContext(ctx, m)            -> app.WithContext(ctx).Delete(m)
+    app.AuxDeleteWithContext(ctx, m)         -> app.WithContext(ctx).AuxDelete(m)
+    app.SaveWithContext(ctx, m)              -> app.WithContext(ctx).Save(m)
+    app.SaveNoValidateWithContext(ctx, m)    -> app.WithContext(ctx).SaveNoValidate(m)
+    app.AuxSaveWithContext(ctx, m)           -> app.WithContext(ctx).AuxSave(m)
+    app.AuxSaveNoValidateWithContext(ctx, m) -> app.WithContext(ctx).AuxSaveNoValidate(m)
+    app.ValidateWithContext(ctx, m)          -> app.WithContext(ctx).Validate(m)
+    app.CreateBackup(ctx, name)              -> app.WithContext(ctx).CreateBackup(name)
+    app.RestoreBackup(ctx, name)             -> app.WithContext(ctx).RestoreBackup(name)
+
+    // removed hook events Context field
+    core.ModelEvent.Context      -> removed in favour of core.ModelEvent.App.Context()
+    core.RecordEvent.Context     -> removed in favour of core.RecordEvent.App.Context()
+    core.CollectionEvent.Context -> removed in favour of core.CollectionEvent.App.Context()
+    core.BackupEvent.Context     -> removed in favour of core.BackupEvent.App.Context()
+
+    // miscellaneous
+    forms.RecordUpsert.SetContext(ctx)                -> removed and uses the app context
+    core.PreValidator.PreValidate(ctx, app)           -> core.PreValidator.PreValidate(app)
+    core.PostValidator.PostValidate(ctx, app)         -> core.PostValidator.PostValidate(app)
+    core.Field.ValidateValue(ctx, app, record)        -> core.Field.ValidateValue(app, record)
+    core.Field.ValidateSettings(ctx, app, collection) -> core.Field.ValidateSettings(app, collection)
+    core.RecordInterceptor.Intercept(ctx, app, ...)   -> core.RecordInterceptor.Intercept(app, ...)
+
+    // (very unlikely) because when a custom app context is set we wrap the DB builders,
+    // if you have somewhere in your Go code that do direct type assertions against
+    // the dbx.Builder interface you can use the new Unwrap() method to ensure that
+    // it always resolves to the underlying *dbx.DB/*dbx.Tx value:
+    app.ConcurrentDB().(*dbx.DB) -> app.ConcurrentDB().Unwrap().(*dbx.DB)
+    ```
+
+- Added `new TimeoutContext(sec, [parentCtx?])` JSVM binding so that it can be used with `$app.withContext(ctx)`.
+
+- Refactored the "All-in-one" redirect processing to more gracefully handle client IP address changes during OAuth2 auth.
+    _This is related to [#7758](https://ganigeorgiev.com/pocketbase/discussions/7758) and now instead of throwing an error, in case of a difference between the IP that started the OAuth2 auth and the IP that finalized it, we now show a confirmation page to ask the user if they want to proceed or cancel the authentication entirely._
+
+- Changed the internal JOIN alias concatenation delimiter to prevent accidental collisions with the collection and field names _(thanks D.Wu for reporting it)_.
+
+- Other minor changes (bumped `golang.org/x/*` dependencies, fixed the search dropdown width to avoid layout jumps, added `noscript` tag, etc.).
+
+
+## v0.42.3
+
+- Increased the auto `VACUUM` deleted logs threshold to 50k to avoid unnecessery running too often.
+
+- Explicitly check for error body in the [S3 CompleteMultipartUpload call](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html) because chunks post-processing can still fail even with 200 responses.
+
+- Added `write error: client disconnected` to the benign log errors list.
+
+- Added `.webm` to the UI video extensions list.
+
+- Changed the OAuth2 redirect failure logs from DEBUG to WARN level for better visibility.
+
+- Relaxed the extra IP realtime check to allow subscription requests for a single client to originate from different IPs ([#7758](https://ganigeorgiev.com/pocketbase/discussions/7758#comment-7ccdsr6gi1nd0y3)).
+    _Note that authenticated realtime subscribers are still protected from bruteforce subscription change attempts because we still enforce a same auth requirement._
+    _Since v0.38.2 realtime connections are also restricted to max 30min by default no matter whether they are idle or not forcing the client id to reset on reconnect which further makes such enumaration related attacks very unlikely._
+    _You can technically also completely disable all realtime IP checks as shown in the related discussion but I'd advice against doing that unless you have a very good reason._
+
+- Bumped `golang.org/x/*` dependencies.
+
+
+## v0.42.2
+
+- Fixed another UI regression causing wrong redirect page on OAuth2 success ([bugstage#14](https://ganigeorgiev.com/bugstage/discussions/14)).
+
+
+## v0.42.1
+
+- Fixed superuser UI regression as a result of the extra `Authorization` checks in v0.42.0 ([#8368](https://ganigeorgiev.com/pocketbase/discussions/8368)).
+
+
+## v0.42.0
+
+- Allow previewing JPEG XL images (`.jxl`) in the superuser UI.
+    _Note that there is no thumbs support for JPEG XL yet._
+
+- Allow reordering the configured OAuth2 providers in the UI _(mostly for the `listAuthMethods()` response)_.
+
+- Added helper `app.CountLogs()` query method.
+
+- Auto run `VACUUM` for the `auxiliary.db` after deleting more than 20k logs [#7854](https://ganigeorgiev.com/pocketbase/discussions/7854#comment-8lea6s7xy8x4abs).
+    _It runs as part of the `__pbLogsCleanup__` cron job and it is an extra optimization to more eagerly free up unused disk space after large logs rotation._
+
+- Fixed logs chart y-axis overlap when numbers with more than 5 digits are shown.
+
+- Replaced `fmt.Sprintf("%x")` with the slightly more performant `encoding/hex.EncodeToString()`.
+
+- Added guard for a `cron.Stop()` race in case it happens to be called right before the ticker initialization _(unlikely to trigger in real usage)_.
+
+- Allowed the `update/Config.Channel` field to be optional so that it can be configured to fetch the latest release from any of the repo release channels.
+
+- Added a global middleware to reject with 401 unknown or expired `Auhorization` tokens so that client-side apps can more easily handle auth state changes _(e.g. invalidating session screens after the user has changed password on another device)_. As a side-effect this also enables practically any endpoint, not just `authRefresh()`, to be used as a very rudimentary auth token verification.
+    _⚠️ For most applications this should be a none breaking change but note that previously such `Authorization` header values were silently ignored to allow custom token handling because pre v0.23 middlewares didn't have a way to control the execution priority. Now this global middleware acts as a catch-all fallback and applies as latest as possible and only if `e.Auth` is not already loaded._
+
+- Log harmless mid-response network errors with level `INFO (0)` ([#8361](https://ganigeorgiev.com/pocketbase/discussions/8361)).
+
+- Bumped `modernc.org/sqlite` to 1.62.0 _([SQLite 3.54.1](https://sqlite.org/src/timeline?from=version-3.54.0&to=version-3.54.1&y=ci) and other minor fixes)_.
+
+- Bumped `golang.org/x/*` dependencies and use Go 1.27.4 to generate the prebuilt binaries since it has some [minor security fixes](https://groups.google.com/g/golang-announce/c/iY8TY0wWgbM) _(none of them are critical for PocketBase but nevertheless it is advised to update)_.
+
+
+## v0.41.1
+
+- Added missing license info to the vendored fonts ([#8352](https://ganigeorgiev.com/pocketbase/discussions/8352)).
+
+- Bumped `golang.org/x/net` since it has some [minor security fixes](https://groups.google.com/g/golang-announce/c/sqrs2vTx_Xs).
+
+- Other minor fixes (readme broken link fix, updated npm dev deps to silence security reports, etc.).
+
+
+## v0.41.0
+
+- ⚠️ Migrated the Go module from GitHub to the new host `https://ganigeorgiev.com`.
+    To migrate your existing Go projects:
+    - replace all occurances of `https://ganigeorgiev.com/pocketbase/` with `https://ganigeorgiev.com/pocketbase/` in your `.go` source files
+    - replace the pocketbase `require` statement in your `go.mod` with `ganigeorgiev.com/pocketbase v0.41.0`
+    - run `go mod tidy`
+
+    If you are maintaining a Docker image that relies on a predictable download release URL, you can use:
+    `https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/{releaseTag}/{filename}` _(it redirects to the actual API file URL)_.
+
+- Added `Extra` map field to all hook events to allow sharing arbitrary data between non-record hook handlers.
+
+- Added `ServeEvent.StartBannerFunc` field to customize the default startup console message.
+
+- Replaced the tree-like console characters with simple `>` in the startup console message since a user reported poor font rending.
+
+- Changed the default value of the recent `PB_THUMBS_MAX_SOURCE_PIXELS` limit to `100 << 20` since the old `250 << 20` was unnecessery too high _(there will be a warning log if it is ever exceeded and we can further adjust based on the reported use cases)_.
+
+- Minor mailer fixes for [#7871](https://github.com/pocketbase/pocketbase/issues/7871):
+    - (SMTP) skip `Message.HTML` multipart assignment if empty
+    - (`sendmail`) set `Content-Type:text/plain` instead of `text/html` if the `Message.HTML` field is empty _(`multipart/mixed` and attachments support for the sendmailer will be further evaluated in the future)_
+    - (`sendmail`) set a random `Message-ID` and load the custom user provided mail headers for consistency with the SMTP implementation.
+
+- Minor UI fixes _(removed extra preview popup horizontal scroll for very small images, replaced github.com urls with the new host, etc.)_.
+
+
 ## v0.40.6
 
-- Replaced the GitHub update command with update from the new host in relation to [#7841](https://github.com/pocketbase/pocketbase/discussions/7841).
+- Replaced the GitHub update command with update from the new host in relation to [#7841](https://ganigeorgiev.com/pocketbase/discussions/7841).
     Note that this will be most likely the last release here on GitHub. The next time when you run update, new releases will be fetched from `https://ganigeorgiev.com` _(there is nothing there yet)_.
 
 - Additional fileblob bucket escape checks for just in case if the filesystem abstraction is used as standalone without the PocketBase validations.
@@ -13,7 +178,7 @@
 - Bumped the min Go GitHub action version to 1.27.3 as it includes a [security fix](https://groups.google.com/g/golang-announce/c/66pojueaQek) related to the recent eMudhra CA compromise.
     _I didn't rush a fix 2 days ago as the impact for most PocketBase servers is not that serious and requires to already have a MiTM, but nonetheless it is recommended to update. Please make sure to also check for OS/Docker image updates to make sure that you have the latest `ca-certificates` bundle._
 
-- Bumped `golang.org/x/` dependencies ([#7865](https://github.com/pocketbase/pocketbase/discussions/7865)).
+- Bumped `golang.org/x/` dependencies ([#7865](https://ganigeorgiev.com/pocketbase/discussions/7865)).
 
 - Bumped goja and its related dependencies _(string allocations optimization, `Date.getYear/setYear` support and other minor correctness fixes)_.
 
@@ -36,7 +201,7 @@
 
 ## v0.40.4
 
-- Fixed migration deadlock if a logs db write happens to run while the migration is still executing ([#7836](https://github.com/pocketbase/pocketbase/issues/7836)).
+- Fixed migration deadlock if a logs db write happens to run while the migration is still executing ([#7836](https://ganigeorgiev.com/pocketbase/discussions/7836)).
 
 - `app.ResetBootstrapState()` was soft-deprecated in favour of `app.ClearBootstrap()`.
     _Additionally a new `app.OnBootstrapClear()` hook was added to allow clearing custom allocated `OnBootstrap` resources in case the app uses a non-standard initialization (e.g. doesn't call `Start()` or intentionally skip the `OnTerminate` hook)._
@@ -61,9 +226,9 @@
 
 - Minor UI fixes (updated dark primary btn color contrast, force reload the records list if the deleted record has self-referenced cascade relation field, etc.).
 
-- Changed JSVM `$app` variable definition from TS type to interface ([#7834](https://github.com/pocketbase/pocketbase/issues/7834)).
+- Changed JSVM `$app` variable definition from TS type to interface ([#7834](https://ganigeorgiev.com/pocketbase/discussions/7834)).
 
-- Bumped `golang.org/x/*` dependencies to silence security scanners ([#7829](https://github.com/pocketbase/pocketbase/discussions/7829)).
+- Bumped `golang.org/x/*` dependencies to silence security scanners ([#7829](https://ganigeorgiev.com/pocketbase/discussions/7829)).
 
 
 ## v0.40.2
@@ -84,8 +249,8 @@
 ## v0.40.1
 
 - Fixes for some reported regressions related to the `encoding/json/v2` update:
-    - allow mangling invalid UTF8 characters when serializing json data ([#7814](https://github.com/pocketbase/pocketbase/issues/7814))
-    - fixed OAuth2 providers config merge incorrectly replacing the entire slice ([#7815](https://github.com/pocketbase/pocketbase/issues/7815))
+    - allow mangling invalid UTF8 characters when serializing json data ([#7814](https://ganigeorgiev.com/pocketbase/discussions/7814))
+    - fixed OAuth2 providers config merge incorrectly replacing the entire slice ([#7815](https://ganigeorgiev.com/pocketbase/discussions/7815))
 
 
 ## v0.40.0
@@ -115,7 +280,7 @@
     - `filesystem.OnNewWriter()` hook to allow listening for new/to-be-created files _(it is not exposed in `core.App` instance for now to avoid introducing breaking changes)_.
     - `filesystem.OnDelete()` hook to allow listening for deleted files _(it is not exposed in `core.App` instance for now to avoid introducing breaking changes)_.
 
-- Optimized backups to no longer transaction lock the database during backup generation ([#7799](https://github.com/pocketbase/pocketbase/discussions/7799#discussioncomment-18108244)).
+- Optimized backups to no longer transaction lock the database during backup generation ([#7799](https://ganigeorgiev.com/pocketbase/discussions/7799#discussioncomment-18108244)).
 
 - Updated `modernc.org/sqlite` to 1.57.0 and registered by default the new `_defensive=1` DSN query parameter to enable [SQLite's defensive mode](https://sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfigdefensive).
 

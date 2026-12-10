@@ -1,18 +1,17 @@
 package core
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"regexp"
 	"strings"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/tools/dbutils"
-	"github.com/pocketbase/pocketbase/tools/inflector"
-	"github.com/pocketbase/pocketbase/tools/security"
-	"github.com/pocketbase/pocketbase/tools/tokenizer"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/dbutils"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/inflector"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/tokenizer"
 )
 
 // DeleteView drops the specified view name.
@@ -151,9 +150,8 @@ func (app *BaseApp) DryRunView(dangerousSelectQuery string, sampleSize int) (*Dr
 	tempCollection.Fields = fields
 
 	// validate generated view fields
-	ctx := context.Background()
 	for i, f := range fields {
-		err = f.ValidateSettings(ctx, app, tempCollection)
+		err = f.ValidateSettings(app, tempCollection)
 		if err != nil {
 			return nil, fmt.Errorf("invalid field %q (%d): %w", f.GetName(), i, err)
 		}

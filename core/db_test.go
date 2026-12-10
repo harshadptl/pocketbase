@@ -1,13 +1,12 @@
 package core_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
 )
 
 func TestGenerateDefaultRandomId(t *testing.T) {
@@ -70,32 +69,6 @@ func TestValidate(t *testing.T) {
 	})
 
 	err := app.Validate(u)
-	if err != testErr {
-		t.Fatalf("Expected error %v, got %v", testErr, err)
-	}
-}
-
-func TestValidateWithContext(t *testing.T) {
-	t.Parallel()
-
-	app, _ := tests.NewTestApp()
-	defer app.Cleanup()
-
-	u := &mockSuperusers{}
-
-	testErr := errors.New("test")
-
-	app.OnModelValidate().BindFunc(func(e *core.ModelEvent) error {
-		if v := e.Context.Value("test"); v != 123 {
-			t.Fatalf("Expected 'test' context value %#v, got %#v", 123, v)
-		}
-		return testErr
-	})
-
-	//nolint:staticcheck
-	ctx := context.WithValue(context.Background(), "test", 123)
-
-	err := app.ValidateWithContext(ctx, u)
 	if err != testErr {
 		t.Fatalf("Expected error %v, got %v", testErr, err)
 	}

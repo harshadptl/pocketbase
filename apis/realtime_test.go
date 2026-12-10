@@ -1,7 +1,6 @@
 package apis_test
 
 import (
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
-	"github.com/pocketbase/pocketbase/tools/subscriptions"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/subscriptions"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 )
 
 func TestRealtimeConnect(t *testing.T) {
@@ -191,13 +190,15 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				if len(client.Subscriptions()) != len(validSubscriptionsLimit) {
 					t.Errorf("Expected %d subscriptions, got %d", len(validSubscriptionsLimit), len(client.Subscriptions()))
 				}
+
 				if client.HasSubscription("test0") {
 					t.Errorf("Expected old subscriptions to be replaced")
 				}
-				resetClient()
 			},
 		},
 		{
@@ -222,23 +223,34 @@ func TestRealtimeSubscribe(t *testing.T) {
 			ExpectedEvents: map[string]int{"*": 0},
 		},
 		{
-			Name:            "existing client with different IP",
-			Method:          http.MethodPost,
-			URL:             "/api/realtime",
-			Body:            strings.NewReader(`{"clientId":"` + client.Id() + `","subscriptions":["test"]}`),
-			Headers:         map[string]string{"x-test-ip": "127.0.0.2"},
-			ExpectedStatus:  400,
-			ExpectedContent: []string{`"data":{}`},
-			ExpectedEvents:  map[string]int{"*": 0},
+			Name:   "existing client with different IP",
+			Method: http.MethodPost,
+			URL:    "/api/realtime",
+			Body: strings.NewReader(`{
+				"clientId":"` + client.Id() + `",
+				"subscriptions":["test"]
+			}`),
+			Headers:        map[string]string{"x-test-ip": "127.0.0.2"},
+			ExpectedStatus: 204,
+			ExpectedEvents: map[string]int{
+				"*":                          0,
+				"OnRealtimeSubscribeRequest": 1,
+			},
 			BeforeTestFunc: func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 				app.Settings().TrustedProxy.Headers = []string{"x-test-ip"}
 
+				// set a different connected IP to ensure that no IP check apply when subscribing
 				client.Set(apis.RealtimeClientIPKey, "127.0.0.1")
 
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
-				resetClient()
+				defer resetClient()
+
+				subscriptions := client.Subscriptions()
+				if _, ok := subscriptions["test"]; !ok || len(subscriptions) > 1 {
+					t.Fatalf("Expected to find only subscription 'test', got %v", subscriptions)
+				}
 			},
 		},
 		{
@@ -259,13 +271,15 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				if len(client.Subscriptions()) != 2 {
 					t.Errorf("Expected %d subscriptions, got %d", 2, len(client.Subscriptions()))
 				}
+
 				if client.HasSubscription("test0") {
 					t.Errorf("Expected old subscriptions to be replaced")
 				}
-				resetClient()
 			},
 		},
 		{
@@ -283,10 +297,11 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				if len(client.Subscriptions()) != 0 {
 					t.Errorf("Expected no subscriptions, got %d", len(client.Subscriptions()))
 				}
-				resetClient()
 			},
 		},
 		{
@@ -304,6 +319,8 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				expectedSubs := []string{"test1", "test2"}
 				if len(expectedSubs) != len(client.Subscriptions()) {
 					t.Errorf("Expected subscriptions %v, got %v", expectedSubs, client.Subscriptions())
@@ -314,7 +331,6 @@ func TestRealtimeSubscribe(t *testing.T) {
 						t.Errorf("Cannot find %q subscription in %v", s, client.Subscriptions())
 					}
 				}
-				resetClient()
 			},
 		},
 		{
@@ -334,11 +350,12 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				authRecord, _ := client.Get(apis.RealtimeClientAuthKey).(*core.Record)
 				if authRecord == nil || !authRecord.IsSuperuser() {
 					t.Errorf("Expected superuser auth record, got %v", authRecord)
 				}
-				resetClient()
 			},
 		},
 		{
@@ -358,11 +375,12 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				authRecord, _ := client.Get(apis.RealtimeClientAuthKey).(*core.Record)
 				if authRecord == nil {
 					t.Errorf("Expected regular user auth record, got %v", authRecord)
 				}
-				resetClient()
 			},
 		},
 		{
@@ -390,11 +408,12 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				authRecord, _ := client.Get(apis.RealtimeClientAuthKey).(*core.Record)
 				if authRecord == nil {
 					t.Errorf("Expected auth record model, got nil")
 				}
-				resetClient()
 			},
 		},
 		{
@@ -418,11 +437,12 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				authRecord, _ := client.Get(apis.RealtimeClientAuthKey).(*core.Record)
 				if authRecord == nil {
 					t.Errorf("Expected auth record model, got nil")
 				}
-				resetClient()
 			},
 		},
 		{
@@ -443,11 +463,12 @@ func TestRealtimeSubscribe(t *testing.T) {
 				app.SubscriptionsBroker().Register(client)
 			},
 			AfterTestFunc: func(t testing.TB, app *tests.TestApp, res *http.Response) {
+				defer resetClient()
+
 				authRecord, _ := client.Get(apis.RealtimeClientAuthKey).(*core.Record)
 				if authRecord == nil {
 					t.Errorf("Expected auth record model, got nil")
 				}
-				resetClient()
 			},
 		},
 	}
@@ -493,7 +514,6 @@ func TestRealtimeAuthRecordDeleteEvent(t *testing.T) {
 	e := new(core.ModelEvent)
 	e.App = testApp
 	e.Type = core.ModelEventTypeDelete
-	e.Context = context.Background()
 	e.Model = authRecord1
 
 	err = testApp.OnModelAfterDeleteSuccess().Trigger(e)
@@ -842,7 +862,6 @@ func TestRealtimeAuthRecordUnsetOnCollectionDelete(t *testing.T) {
 	e := new(core.ModelEvent)
 	e.App = testApp
 	e.Type = core.ModelEventTypeDelete
-	e.Context = context.Background()
 	e.Model = usersCollection
 
 	err = testApp.OnModelAfterDeleteSuccess().Trigger(e)

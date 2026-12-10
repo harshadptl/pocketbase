@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/plugins/jsvm"
-	"github.com/pocketbase/pocketbase/tools/list"
-	"github.com/pocketbase/tygoja"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/plugins/jsvm"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/list"
+	"ganigeorgiev.com/pocketbase/tygoja"
 )
 
 const heading = `
@@ -379,6 +379,44 @@ interface Context extends context.Context{} // merge
  */
 declare class Context implements context.Context {
   constructor(parentCtx?: Context, key?: any, value?: any)
+}
+
+interface TimeoutContext extends context.Context{} // merge
+/**
+ * TimeoutContext creates a new cancellable timeout Go context.Context
+ * with a timeout duration specified in seconds.
+ *
+ * NB! Remember to manually call ctx.cancel() when done with the context call.
+ *
+ * Example:
+ *
+ * ` + "```" + `js
+ * // create a new timeout context that is auto cancelled after 5 seconds
+ * //
+ * // note that you can also pass a parent context as second argument like:
+ * // const ctx = new TimeoutContext(5, new Context(null, "someKey", 123))
+ * const ctx = new TimeoutContext(5)
+ *
+ * // associate it to a query
+ * try {
+ *   const record = $app.withContext(ctx).findRecordById("articles", "RECORD_ID")
+ * } catch (err) {
+ *   // error handling...
+ * } finally {
+ *   ctx.cancel()
+ * }
+ *
+ * ` + "```" + `
+ *
+ * @group PocketBase
+ */
+declare class TimeoutContext implements context.Context {
+  constructor(timeoutSec: number, parentCtx?: context.Context)
+
+  /**
+   * Manually cancels the context.
+   */
+  cancel(): void
 }
 
 /**
@@ -1289,19 +1327,19 @@ func main() {
 
 	gen := tygoja.New(tygoja.Config{
 		Packages: map[string][]string{
-			"github.com/pocketbase/ozzo-validation/v4":          {"Error"},
-			"github.com/pocketbase/dbx":                         {"*"},
-			"github.com/pocketbase/pocketbase/tools/security":   {"*"},
-			"github.com/pocketbase/pocketbase/tools/filesystem": {"*"},
-			"github.com/pocketbase/pocketbase/tools/template":   {"*"},
-			"github.com/pocketbase/pocketbase/mails":            {"*"},
-			"github.com/pocketbase/pocketbase/apis":             {"*"},
-			"github.com/pocketbase/pocketbase/core":             {"*"},
-			"github.com/pocketbase/pocketbase/forms":            {"*"},
-			"github.com/pocketbase/pocketbase":                  {"*"},
-			"path/filepath":                                     {"*"},
-			"os":                                                {"*"},
-			"os/exec":                                           {"Command"},
+			"ganigeorgiev.com/pocketbase/ozzo-validation/v4":          {"Error"},
+			"ganigeorgiev.com/pocketbase/dbx":                         {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/tools/security":   {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem": {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/tools/template":   {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/mails":            {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/apis":             {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/core":             {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase/forms":            {"*"},
+			"ganigeorgiev.com/pocketbase/pocketbase":                  {"*"},
+			"path/filepath":                                           {"*"},
+			"os":                                                      {"*"},
+			"os/exec":                                                 {"Command"},
 		},
 		FieldNameFormatter: func(s string) string {
 			return mapper.FieldName(nil, reflect.StructField{Name: s})

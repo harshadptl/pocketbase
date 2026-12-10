@@ -1,12 +1,11 @@
 package core_test
 
 import (
-	"context"
 	"testing"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
-	"github.com/pocketbase/pocketbase/tools/security"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tests"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
 )
 
 func TestRecordEmail(t *testing.T) {
@@ -154,7 +153,7 @@ func TestRecordSetRandomPassword(t *testing.T) {
 	f.Max = 2
 	f.Pattern = `\d+`
 
-	if err := f.ValidateValue(context.Background(), app, record); err != nil {
+	if err := f.ValidateValue(app, record); err != nil {
 		t.Fatalf("Expected password field plain value validators to be ignored, got %v", err)
 	}
 }
