@@ -14,7 +14,7 @@ import (
 func TestTokenFunctionsGeoDistance(t *testing.T) {
 	t.Parallel()
 
-	testDB, err := createTestDB()
+	testDB, err := createTestDB(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestTokenFunctionsGeoDistance(t *testing.T) {
 			baseTokenResolver,
 			&ResolverResult{
 				NullFallback: NullFallbackDisabled,
-				Identifier:   `(6371 * acos(min(1, max(-1, cos(radians({:latA})) * cos(radians({:latB})) * cos(radians({:lonB}) - radians({:lonA})) + sin(radians({:latA})) * sin(radians({:latB}))))))`,
+				Identifier:   `pb_geo_distance(pb_number(CAST({:lonA} AS text))::double precision,pb_number(CAST({:latA} AS text))::double precision,pb_number(CAST({:lonB} AS text))::double precision,pb_number(CAST({:latB} AS text))::double precision)`,
 				Params: map[string]any{
 					"lonA": 1,
 					"latA": 2,
@@ -138,7 +138,7 @@ func TestTokenFunctionsGeoDistance(t *testing.T) {
 			baseTokenResolver,
 			&ResolverResult{
 				NullFallback: NullFallbackDisabled,
-				Identifier:   `(6371 * acos(min(1, max(-1, cos(radians({:latA})) * cos(radians({:latB})) * cos(radians({:lonB}) - radians({:lonA})) + sin(radians({:latA})) * sin(radians({:latB}))))))`,
+				Identifier:   `pb_geo_distance(pb_number(CAST({:lonA} AS text))::double precision,pb_number(CAST({:latA} AS text))::double precision,pb_number(CAST({:lonB} AS text))::double precision,pb_number(CAST({:latB} AS text))::double precision)`,
 				Params: map[string]any{
 					"lonA": "null",
 					"latA": 2,
@@ -167,7 +167,7 @@ func TestTokenFunctionsGeoDistance(t *testing.T) {
 func TestTokenFunctionsGeoDistanceExec(t *testing.T) {
 	t.Parallel()
 
-	testDB, err := createTestDB()
+	testDB, err := createTestDB(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestTokenFunctionsGeoDistanceExec(t *testing.T) {
 func TestTokenFunctionsStrftime(t *testing.T) {
 	t.Parallel()
 
-	testDB, err := createTestDB()
+	testDB, err := createTestDB(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestTokenFunctionsStrftime(t *testing.T) {
 			baseTokenResolver,
 			&ResolverResult{
 				NullFallback: NullFallbackEnforced,
-				Identifier:   `strftime({:format})`,
+				Identifier:   `pb_strftime({:format})`,
 				Params:       map[string]any{"format": "abc"},
 			},
 			false,
@@ -356,7 +356,7 @@ func TestTokenFunctionsStrftime(t *testing.T) {
 			baseTokenResolver,
 			&ResolverResult{
 				NullFallback: NullFallbackEnforced,
-				Identifier:   `strftime({:format},{:time})`,
+				Identifier:   `pb_strftime({:format},CAST({:time} AS text))`,
 				Params:       map[string]any{"format": "1", "time": "2"},
 			},
 			false,
@@ -370,7 +370,7 @@ func TestTokenFunctionsStrftime(t *testing.T) {
 			baseTokenResolver,
 			&ResolverResult{
 				NullFallback: NullFallbackEnforced,
-				Identifier:   `strftime({:format},{:time})`,
+				Identifier:   `pb_strftime({:format},CAST({:time} AS text))`,
 				Params:       map[string]any{"format": "1", "time": "2"},
 			},
 			false,
@@ -384,7 +384,7 @@ func TestTokenFunctionsStrftime(t *testing.T) {
 			baseTokenResolver,
 			&ResolverResult{
 				NullFallback: NullFallbackEnforced,
-				Identifier:   `strftime({:format},{:time})`,
+				Identifier:   `pb_strftime({:format},CAST({:time} AS text))`,
 				Params:       map[string]any{"format": "1", "time": "2"},
 			},
 			false,
@@ -451,7 +451,7 @@ func TestTokenFunctionsStrftime(t *testing.T) {
 			baseTokenResolver,
 			&ResolverResult{
 				NullFallback: NullFallbackEnforced,
-				Identifier:   `strftime({:format},{:time},{:m1},{:m2})`,
+				Identifier:   `pb_strftime({:format},CAST({:time} AS text),{:m1},{:m2})`,
 				Params:       map[string]any{"format": "1", "time": "2", "m1": "3", "m2": "4"},
 			},
 			false,
@@ -476,7 +476,7 @@ func TestTokenFunctionsStrftime(t *testing.T) {
 			baseTokenResolver,
 			&ResolverResult{
 				NullFallback: NullFallbackEnforced,
-				Identifier:   `strftime({:format},{:time},{:m1},{:m2},{:m3},{:m4},{:m5},{:m6},{:m7},{:m8})`,
+				Identifier:   `pb_strftime({:format},CAST({:time} AS text),{:m1},{:m2},{:m3},{:m4},{:m5},{:m6},{:m7},{:m8})`,
 				Params: map[string]any{
 					"format": "1",
 					"time":   "2",
@@ -543,7 +543,7 @@ func TestTokenFunctionsStrftime(t *testing.T) {
 func TestTokenFunctionsStrftimeExec(t *testing.T) {
 	t.Parallel()
 
-	testDB, err := createTestDB()
+	testDB, err := createTestDB(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +587,7 @@ func TestTokenFunctionsStrftimeExec(t *testing.T) {
 // -------------------------------------------------------------------
 
 func testCompareResults(t *testing.T, a, b *ResolverResult) {
-	testDB, err := createTestDB()
+	testDB, err := createTestDB(t)
 	if err != nil {
 		t.Fatal(err)
 	}

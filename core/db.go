@@ -61,13 +61,13 @@ func crc32Checksum(str string) string {
 	return strconv.FormatInt(int64(crc32.ChecksumIEEE([]byte(str))), 10)
 }
 
-// ModelQuery creates a new preconfigured select data.db query with preset
+// ModelQuery creates a new preconfigured select main PostgreSQL query with preset
 // SELECT, FROM and other common fields based on the provided model.
 func (app *BaseApp) ModelQuery(m Model) *dbx.SelectQuery {
 	return app.modelQuery(app.ConcurrentDB(), m)
 }
 
-// AuxModelQuery creates a new preconfigured select auxiliary.db query with preset
+// AuxModelQuery creates a new preconfigured select auxiliary PostgreSQL query with preset
 // SELECT, FROM and other common fields based on the provided model.
 func (app *BaseApp) AuxModelQuery(m Model) *dbx.SelectQuery {
 	return app.modelQuery(app.AuxConcurrentDB(), m)

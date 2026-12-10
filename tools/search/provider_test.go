@@ -13,8 +13,12 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/dbutils"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/list"
-	_ "modernc.org/sqlite"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
+	"github.com/lib/pq"
+	"net/url"
+	"os"
 )
 
 func TestNewProvider(t *testing.T) {
@@ -270,7 +274,7 @@ func TestProviderExecEmptyQuery(t *testing.T) {
 }
 
 func TestProviderExecNonEmptyQuery(t *testing.T) {
-	testDB, err := createTestDB()
+	testDB, err := createTestDB(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,8 +306,8 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 			false,
 			`{"items":[{"test1":1,"test2":"test2.1","test3":""},{"test1":2,"test2":"test2.2","test3":""}],"page":1,"perPage":10,"totalItems":2,"totalPages":1}`,
 			[]string{
-				"SELECT COUNT(DISTINCT [[test.id]]) FROM `test` WHERE NOT (`test1` IS NULL)",
-				"SELECT * FROM `test` WHERE NOT (`test1` IS NULL) ORDER BY `test1` ASC LIMIT 10",
+				"SELECT COUNT(DISTINCT [[test.id]]) FROM \"test\" WHERE NOT (\"test1\" IS NULL)",
+				"SELECT * FROM \"test\" WHERE NOT (\"test1\" IS NULL) ORDER BY \"test1\" ASC LIMIT 10",
 			},
 		},
 		{
@@ -316,8 +320,8 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 			false,
 			`{"items":[],"page":10,"perPage":30,"totalItems":2,"totalPages":1}`,
 			[]string{
-				"SELECT COUNT(DISTINCT [[test.id]]) FROM `test` WHERE NOT (`test1` IS NULL)",
-				"SELECT * FROM `test` WHERE NOT (`test1` IS NULL) ORDER BY `test1` ASC LIMIT 30 OFFSET 270",
+				"SELECT COUNT(DISTINCT [[test.id]]) FROM \"test\" WHERE NOT (\"test1\" IS NULL)",
+				"SELECT * FROM \"test\" WHERE NOT (\"test1\" IS NULL) ORDER BY \"test1\" ASC LIMIT 30 OFFSET 270",
 			},
 		},
 		{
@@ -352,8 +356,8 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 			false,
 			`{"items":[{"test1":2,"test2":"test2.2","test3":""}],"page":1,"perPage":` + fmt.Sprint(MaxPerPage) + `,"totalItems":1,"totalPages":1}`,
 			[]string{
-				"SELECT COUNT(DISTINCT [[test.id]]) FROM `test` WHERE ((NOT (`test1` IS NULL)) AND (((test2 IS NOT '' AND test2 IS NOT NULL)))) AND (test1 >= 2)",
-				"SELECT * FROM `test` WHERE ((NOT (`test1` IS NULL)) AND (((test2 IS NOT '' AND test2 IS NOT NULL)))) AND (test1 >= 2) ORDER BY `test1` ASC, `test2` DESC LIMIT " + fmt.Sprint(MaxPerPage),
+				"SELECT COUNT(DISTINCT [[test.id]]) FROM \"test\" WHERE ((NOT (\"test1\" IS NULL)) AND (((test2 IS DISTINCT FROM '' AND test2 IS NOT NULL)))) AND (test1 >= 2)",
+				"SELECT * FROM \"test\" WHERE ((NOT (\"test1\" IS NULL)) AND (((test2 IS DISTINCT FROM '' AND test2 IS NOT NULL)))) AND (test1 >= 2) ORDER BY \"test1\" ASC, \"test2\" DESC LIMIT " + fmt.Sprint(MaxPerPage),
 			},
 		},
 		{
@@ -366,7 +370,7 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 			false,
 			`{"items":[{"test1":2,"test2":"test2.2","test3":""}],"page":1,"perPage":` + fmt.Sprint(MaxPerPage) + `,"totalItems":-1,"totalPages":-1}`,
 			[]string{
-				"SELECT * FROM `test` WHERE ((NOT (`test1` IS NULL)) AND (((test2 IS NOT '' AND test2 IS NOT NULL)))) AND (test1 >= 2) ORDER BY `test1` ASC, `test2` DESC LIMIT " + fmt.Sprint(MaxPerPage),
+				"SELECT * FROM \"test\" WHERE ((NOT (\"test1\" IS NULL)) AND (((test2 IS DISTINCT FROM '' AND test2 IS NOT NULL)))) AND (test1 >= 2) ORDER BY \"test1\" ASC, \"test2\" DESC LIMIT " + fmt.Sprint(MaxPerPage),
 			},
 		},
 		{
@@ -379,8 +383,8 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 			false,
 			`{"items":[],"page":1,"perPage":10,"totalItems":0,"totalPages":0}`,
 			[]string{
-				"SELECT COUNT(DISTINCT [[test.id]]) FROM `test` WHERE (NOT (`test1` IS NULL)) AND (((test3 IS NOT '' AND test3 IS NOT NULL)))",
-				"SELECT * FROM `test` WHERE (NOT (`test1` IS NULL)) AND (((test3 IS NOT '' AND test3 IS NOT NULL))) ORDER BY `test1` ASC, `test3` ASC LIMIT 10",
+				"SELECT COUNT(DISTINCT [[test.id]]) FROM \"test\" WHERE (NOT (\"test1\" IS NULL)) AND (((test3 IS DISTINCT FROM '' AND test3 IS NOT NULL)))",
+				"SELECT * FROM \"test\" WHERE (NOT (\"test1\" IS NULL)) AND (((test3 IS DISTINCT FROM '' AND test3 IS NOT NULL))) ORDER BY \"test1\" ASC, \"test3\" ASC LIMIT 10",
 			},
 		},
 		{
@@ -393,7 +397,7 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 			false,
 			`{"items":[],"page":1,"perPage":10,"totalItems":-1,"totalPages":-1}`,
 			[]string{
-				"SELECT * FROM `test` WHERE (NOT (`test1` IS NULL)) AND (((test3 IS NOT '' AND test3 IS NOT NULL))) ORDER BY `test1` ASC, `test3` ASC LIMIT 10",
+				"SELECT * FROM \"test\" WHERE (NOT (\"test1\" IS NULL)) AND (((test3 IS DISTINCT FROM '' AND test3 IS NOT NULL))) ORDER BY \"test1\" ASC, \"test3\" ASC LIMIT 10",
 			},
 		},
 		{
@@ -406,8 +410,8 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 			false,
 			`{"items":[{"test1":2,"test2":"test2.2","test3":""}],"page":2,"perPage":1,"totalItems":2,"totalPages":2}`,
 			[]string{
-				"SELECT COUNT(DISTINCT [[test.id]]) FROM `test` WHERE NOT (`test1` IS NULL)",
-				"SELECT * FROM `test` WHERE NOT (`test1` IS NULL) ORDER BY `test1` ASC LIMIT 1 OFFSET 1",
+				"SELECT COUNT(DISTINCT [[test.id]]) FROM \"test\" WHERE NOT (\"test1\" IS NULL)",
+				"SELECT * FROM \"test\" WHERE NOT (\"test1\" IS NULL) ORDER BY \"test1\" ASC LIMIT 1 OFFSET 1",
 			},
 		},
 		{
@@ -420,7 +424,7 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 			false,
 			`{"items":[{"test1":2,"test2":"test2.2","test3":""}],"page":2,"perPage":1,"totalItems":-1,"totalPages":-1}`,
 			[]string{
-				"SELECT * FROM `test` WHERE NOT (`test1` IS NULL) ORDER BY `test1` ASC LIMIT 1 OFFSET 1",
+				"SELECT * FROM \"test\" WHERE NOT (\"test1\" IS NULL) ORDER BY \"test1\" ASC LIMIT 1 OFFSET 1",
 			},
 		},
 	}
@@ -472,7 +476,7 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 }
 
 func TestProviderFilterAndSortLimits(t *testing.T) {
-	testDB, err := createTestDB()
+	testDB, err := createTestDB(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +611,7 @@ func TestProviderFilterAndSortLimits(t *testing.T) {
 }
 
 func TestProviderParseAndExec(t *testing.T) {
-	testDB, err := createTestDB()
+	testDB, err := createTestDB(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -747,15 +751,38 @@ type testDB struct {
 }
 
 // NB! Don't forget to call `db.Close()` at the end of the test.
-func createTestDB() (*testDB, error) {
-	// using a shared cache to allow multiple connections access to
-	// the same in memory database https://www.sqlite.org/inmemorydb.html
-	sqlDB, err := sql.Open("sqlite", "file::memory:?cache=shared")
+func createTestDB(t *testing.T) (*testDB, error) {
+	dsn := os.Getenv("POCKETBASE_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set POCKETBASE_TEST_DATABASE_URL for PostgreSQL provider tests")
+	}
+	schema := "pb_provider_" + strings.ToLower(security.RandomString(12))
+	admin, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return nil, err
 	}
+	if _, err := admin.Exec("CREATE SCHEMA " + pq.QuoteIdentifier(schema)); err != nil {
+		admin.Close()
+		return nil, err
+	}
+	t.Cleanup(func() { admin.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); admin.Close() })
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return nil, err
+	}
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	sqlDB, err := sql.Open("postgres", u.String())
+	if err != nil {
+		return nil, err
+	}
+	db := testDB{DB: dbx.NewFromDB(sqlDB, "postgres")}
 
-	db := testDB{DB: dbx.NewFromDB(sqlDB, "sqlite")}
+	if _, err := db.NewQuery(dbutils.PostgreSQLFunctions).Execute(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	db.CreateTable("test", map[string]string{
 		"id":                                    "int default 0",
 		"test1":                                 "int default 0",

@@ -2,10 +2,10 @@ package search
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/dbutils"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/inflector"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/list"
 )
@@ -23,6 +23,9 @@ type ResolverResult struct {
 	// Identifier is the plain SQL identifier/column that will be used
 	// in the final db expression as left or right operand.
 	Identifier string
+
+	// ValueType describes typed PostgreSQL expressions: text, number, bool, dynamic.
+	ValueType string
 
 	// NullFallback specify the preference for how NULL or empty values
 	// should be resolved (default to "auto").
@@ -99,26 +102,9 @@ func (r *SimpleFieldResolver) Resolve(field string) (*ResolverResult, error) {
 		}, nil
 	}
 
-	// treat as json path
-	var jsonPath strings.Builder
-	jsonPath.WriteString("$")
-	for _, part := range parts[1:] {
-		if _, err := strconv.Atoi(part); err == nil {
-			jsonPath.WriteString("[")
-			jsonPath.WriteString(inflector.Columnify(part))
-			jsonPath.WriteString("]")
-		} else {
-			jsonPath.WriteString(".")
-			jsonPath.WriteString(inflector.Columnify(part))
-		}
-	}
-
 	return &ResolverResult{
 		NullFallback: NullFallbackDisabled,
-		Identifier: fmt.Sprintf(
-			"JSON_EXTRACT([[%s]], '%s')",
-			inflector.Columnify(parts[0]),
-			jsonPath.String(),
-		),
+		ValueType:    "dynamic",
+		Identifier:   dbutils.JSONExtract(inflector.Columnify(parts[0]), strings.Join(parts[1:], ".")),
 	}, nil
 }

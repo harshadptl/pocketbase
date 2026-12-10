@@ -57,49 +57,49 @@ func TestFilterDataBuildExpr(t *testing.T) {
 			"empty string vs null",
 			"'' = null && null != ''",
 			false,
-			"('' = '' AND '' IS NOT '')",
+			"('' = '' AND '' IS DISTINCT FROM '')",
 		},
 		{
 			"like with 2 columns",
 			"test1 ~ test2",
 			false,
-			"[[test1]] LIKE ('%' || [[test2]] || '%') ESCAPE '\\'",
+			"CAST([[test1]] AS text) ILIKE ('%' || CAST([[test2]] AS text) || '%') ESCAPE '\\'",
 		},
 		{
 			"like with right column operand",
 			"'lorem' ~ test1",
 			false,
-			"{:TEST} LIKE ('%' || [[test1]] || '%') ESCAPE '\\'",
+			"CAST({:TEST} AS text) ILIKE ('%' || CAST([[test1]] AS text) || '%') ESCAPE '\\'",
 		},
 		{
 			"like with left column operand and text as right operand",
 			"test1 ~ 'lorem'",
 			false,
-			"[[test1]] LIKE {:TEST} ESCAPE '\\'",
+			"CAST([[test1]] AS text) ILIKE CAST({:TEST} AS text) ESCAPE '\\'",
 		},
 		{
 			"not like with 2 columns",
 			"test1 !~ test2",
 			false,
-			"[[test1]] NOT LIKE ('%' || [[test2]] || '%') ESCAPE '\\'",
+			"CAST([[test1]] AS text) NOT ILIKE ('%' || CAST([[test2]] AS text) || '%') ESCAPE '\\'",
 		},
 		{
 			"not like with right column operand",
 			"'lorem' !~ test1",
 			false,
-			"{:TEST} NOT LIKE ('%' || [[test1]] || '%') ESCAPE '\\'",
+			"CAST({:TEST} AS text) NOT ILIKE ('%' || CAST([[test1]] AS text) || '%') ESCAPE '\\'",
 		},
 		{
 			"like with left column operand and text as right operand",
 			"test1 !~ 'lorem'",
 			false,
-			"[[test1]] NOT LIKE {:TEST} ESCAPE '\\'",
+			"CAST([[test1]] AS text) NOT ILIKE CAST({:TEST} AS text) ESCAPE '\\'",
 		},
 		{
 			"nested json no coalesce",
 			"test5.a = test5.b || test5.c != test5.d",
 			false,
-			"(JSON_EXTRACT([[test5]], '$.a') IS JSON_EXTRACT([[test5]], '$.b') OR JSON_EXTRACT([[test5]], '$.c') IS NOT JSON_EXTRACT([[test5]], '$.d'))",
+			"((pb_json([[test5]]::text) #>> ARRAY['a']::text[]) IS NOT DISTINCT FROM (pb_json([[test5]]::text) #>> ARRAY['b']::text[]) OR (pb_json([[test5]]::text) #>> ARRAY['c']::text[]) IS DISTINCT FROM (pb_json([[test5]]::text) #>> ARRAY['d']::text[]))",
 		},
 		{
 			"macros",
@@ -126,25 +126,25 @@ func TestFilterDataBuildExpr(t *testing.T) {
 			"complex expression",
 			"((test1 > 1) || (test2 != 2)) && test3 ~ '%%example' && test4_sub = null",
 			false,
-			"(([[test1]] > {:TEST} OR [[test2]] IS NOT {:TEST}) AND [[test3]] LIKE {:TEST} ESCAPE '\\' AND ([[test4_sub]] = '' OR [[test4_sub]] IS NULL))",
+			"(([[test1]] > {:TEST} OR [[test2]] IS DISTINCT FROM {:TEST}) AND CAST([[test3]] AS text) ILIKE CAST({:TEST} AS text) ESCAPE '\\' AND ([[test4_sub]] = '' OR [[test4_sub]] IS NULL))",
 		},
 		{
 			"combination of special literals (null, true, false)",
 			"test1=true && test2 != false && null = test3 || null != test4_sub",
 			false,
-			"([[test1]] = 1 AND [[test2]] IS NOT 0 AND ('' = [[test3]] OR [[test3]] IS NULL) OR ('' IS NOT [[test4_sub]] AND [[test4_sub]] IS NOT NULL))",
+			"([[test1]] IS NOT DISTINCT FROM TRUE AND [[test2]] IS DISTINCT FROM FALSE AND ('' = [[test3]] OR [[test3]] IS NULL) OR ('' IS DISTINCT FROM [[test4_sub]] AND [[test4_sub]] IS NOT NULL))",
 		},
 		{
 			"all operators",
 			"(test1 = test2 || test2 != test3) && (test2 ~ 'example' || test2 !~ '%%abc') && 'switch1%%' ~ test1 && 'switch2' !~ test2 && test3 > 1 && test3 >= 0 && test3 <= 4 && 2 < 5",
 			false,
-			"((COALESCE([[test1]], '') = COALESCE([[test2]], '') OR COALESCE([[test2]], '') IS NOT COALESCE([[test3]], '')) AND ([[test2]] LIKE {:TEST} ESCAPE '\\' OR [[test2]] NOT LIKE {:TEST} ESCAPE '\\') AND {:TEST} LIKE ('%' || [[test1]] || '%') ESCAPE '\\' AND {:TEST} NOT LIKE ('%' || [[test2]] || '%') ESCAPE '\\' AND [[test3]] > {:TEST} AND [[test3]] >= {:TEST} AND [[test3]] <= {:TEST} AND {:TEST} < {:TEST})",
+			"((COALESCE([[test1]], '') = COALESCE([[test2]], '') OR COALESCE([[test2]], '') IS DISTINCT FROM COALESCE([[test3]], '')) AND (CAST([[test2]] AS text) ILIKE CAST({:TEST} AS text) ESCAPE '\\' OR CAST([[test2]] AS text) NOT ILIKE CAST({:TEST} AS text) ESCAPE '\\') AND CAST({:TEST} AS text) ILIKE ('%' || CAST([[test1]] AS text) || '%') ESCAPE '\\' AND CAST({:TEST} AS text) NOT ILIKE ('%' || CAST([[test2]] AS text) || '%') ESCAPE '\\' AND [[test3]] > {:TEST} AND [[test3]] >= {:TEST} AND [[test3]] <= {:TEST} AND {:TEST} < {:TEST})",
 		},
 		{
 			"geoDistance function",
 			"geoDistance(1,2,3,4) < 567",
 			false,
-			"(6371 * acos(min(1, max(-1, cos(radians({:TEST})) * cos(radians({:TEST})) * cos(radians({:TEST}) - radians({:TEST})) + sin(radians({:TEST})) * sin(radians({:TEST})))))) < {:TEST}",
+			"pb_geo_distance(pb_number(CAST({:TEST} AS text))::double precision,pb_number(CAST({:TEST} AS text))::double precision,pb_number(CAST({:TEST} AS text))::double precision,pb_number(CAST({:TEST} AS text))::double precision) < {:TEST}",
 		},
 	}
 
@@ -182,11 +182,12 @@ func TestFilterDataBuildExpr(t *testing.T) {
 
 func TestFilterDataBuildExprWithParams(t *testing.T) {
 	// create a dummy db
-	sqlDB, err := sql.Open("sqlite", "file::memory:?cache=shared")
+	sqlDB, err := sql.Open("postgres", "host=127.0.0.1 port=1 sslmode=disable connect_timeout=1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := dbx.NewFromDB(sqlDB, "sqlite")
+	db := dbx.NewFromDB(sqlDB, "postgres")
+	t.Cleanup(func() { sqlDB.Close() })
 
 	calledQueries := []string{}
 	db.QueryLogFunc = func(ctx context.Context, t time.Duration, sql string, rows *sql.Rows, err error) {
@@ -243,7 +244,7 @@ func TestFilterDataBuildExprWithParams(t *testing.T) {
 		t.Fatalf("Expected 1 query, got %d", len(calledQueries))
 	}
 
-	expectedQuery := `SELECT * WHERE ([[test1]] = 1 OR [[test2]] = 0 OR [[test3a]] = 123.456 OR [[test3b]] = 123.456 OR ([[test4]] = '' OR [[test4]] IS NULL) OR ([[test5]] = '' OR [[test5]] IS NULL) OR [[test6]] = 'simple' OR [[test7]] = '''single_quotes''' OR [[test8]] = '"double_quotes"' OR [[test9]] = '''"quote_with_backslash\' OR [[test10]] = '2023-01-01 00:00:00 +0000 UTC' OR [[test11]] = '["a","''quote","\"quote"]' OR [[test12]] = '{"a":123,"b":"quote\""}' OR [[test13]] = 'a`
+	expectedQuery := `SELECT * WHERE ([[test1]] IS NOT DISTINCT FROM TRUE OR [[test2]] IS NOT DISTINCT FROM FALSE OR [[test3a]] IS NOT DISTINCT FROM 123.456 OR [[test3b]] IS NOT DISTINCT FROM 123.456 OR ([[test4]] = '' OR [[test4]] IS NULL) OR ([[test5]] = '' OR [[test5]] IS NULL) OR [[test6]] = 'simple' OR [[test7]] = '''single_quotes''' OR [[test8]] = '"double_quotes"' OR [[test9]] = '''"quote_with_backslash\' OR [[test10]] = '2023-01-01 00:00:00 +0000 UTC' OR [[test11]] = '["a","''quote","\"quote"]' OR [[test12]] = '{"a":123,"b":"quote\""}' OR [[test13]] = 'a`
 	expectedQuery += "\nb')"
 	if expectedQuery != calledQueries[0] {
 		t.Fatalf("Expected query \n%s, \ngot \n%s", expectedQuery, calledQueries[0])
@@ -313,11 +314,12 @@ func TestFilterDataBuildExprWithLimit(t *testing.T) {
 
 func TestLikeParamsWrapping(t *testing.T) {
 	// create a dummy db
-	sqlDB, err := sql.Open("sqlite", "file::memory:?cache=shared")
+	sqlDB, err := sql.Open("postgres", "host=127.0.0.1 port=1 sslmode=disable connect_timeout=1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := dbx.NewFromDB(sqlDB, "sqlite")
+	db := dbx.NewFromDB(sqlDB, "postgres")
+	t.Cleanup(func() { sqlDB.Close() })
 
 	calledQueries := []string{}
 	db.QueryLogFunc = func(ctx context.Context, t time.Duration, sql string, rows *sql.Rows, err error) {
@@ -372,8 +374,8 @@ func TestLikeParamsWrapping(t *testing.T) {
 		t.Fatalf("Expected 1 query, got %d", len(calledQueries))
 	}
 
-	expectedQuery := `SELECT * WHERE ([[test1]] LIKE '%abc%' ESCAPE '\' OR [[test2]] LIKE 'ab%c' ESCAPE '\' OR [[test3]] LIKE '%ab\%c%' ESCAPE '\' OR [[test4]] LIKE '%ab\%c' ESCAPE '\' OR [[test5]] LIKE 'ab\\%c' ESCAPE '\' OR [[test6]] LIKE '%ab\\\%c%' ESCAPE '\' OR [[test7]] LIKE '%ab\_c%' ESCAPE '\' OR [[test8]] LIKE '%ab\_c%' ESCAPE '\' OR [[test9]] LIKE '%ab_c' ESCAPE '\' OR [[test10]] LIKE '%ab\\c%' ESCAPE '\' OR [[test11]] LIKE '%\_ab\\c\_%' ESCAPE '\' OR [[test12]] LIKE 'ab\c%' ESCAPE '\' OR [[test13]] LIKE '%a`
-	expectedQuery += "\n" + `b\\%' ESCAPE '\')`
+	expectedQuery := `SELECT * WHERE (CAST([[test1]] AS text) ILIKE CAST('%abc%' AS text) ESCAPE '\' OR CAST([[test2]] AS text) ILIKE CAST('ab%c' AS text) ESCAPE '\' OR CAST([[test3]] AS text) ILIKE CAST('%ab\%c%' AS text) ESCAPE '\' OR CAST([[test4]] AS text) ILIKE CAST('%ab\%c' AS text) ESCAPE '\' OR CAST([[test5]] AS text) ILIKE CAST('ab\\%c' AS text) ESCAPE '\' OR CAST([[test6]] AS text) ILIKE CAST('%ab\\\%c%' AS text) ESCAPE '\' OR CAST([[test7]] AS text) ILIKE CAST('%ab\_c%' AS text) ESCAPE '\' OR CAST([[test8]] AS text) ILIKE CAST('%ab\_c%' AS text) ESCAPE '\' OR CAST([[test9]] AS text) ILIKE CAST('%ab_c' AS text) ESCAPE '\' OR CAST([[test10]] AS text) ILIKE CAST('%ab\\c%' AS text) ESCAPE '\' OR CAST([[test11]] AS text) ILIKE CAST('%\_ab\\c\_%' AS text) ESCAPE '\' OR CAST([[test12]] AS text) ILIKE CAST('ab\c%' AS text) ESCAPE '\' OR CAST([[test13]] AS text) ILIKE CAST('%a`
+	expectedQuery += "\n" + `b\\%' AS text) ESCAPE '\')`
 	if expectedQuery != calledQueries[0] {
 		t.Fatalf("Expected query \n%s, \ngot \n%s", expectedQuery, calledQueries[0])
 	}

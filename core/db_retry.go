@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -42,24 +41,9 @@ func execLockRetry(app *BaseApp, maxRetries int) dbx.ExecHookFunc {
 }
 
 func baseLockRetry(op func(attempt int) error, maxRetries int) error {
-	attempt := 1
-
-Retry:
-	err := op(attempt)
-
-	if err != nil && attempt <= maxRetries {
-		errStr := err.Error()
-		// we are checking the error against the plain error texts since the codes could vary between drivers
-		if strings.Contains(errStr, "database is locked") ||
-			strings.Contains(errStr, "table is locked") {
-			// wait and retry
-			time.Sleep(getDefaultRetryInterval(attempt))
-			attempt++
-			goto Retry
-		}
-	}
-
-	return err
+	// Serialization/deadlock failures must be handled by retrying a whole
+	// transaction at the application boundary, not an individual statement.
+	return op(1)
 }
 
 func getDefaultRetryInterval(attempt int) time.Duration {

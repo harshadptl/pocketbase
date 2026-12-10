@@ -655,12 +655,12 @@ func (m *Collection) AddIndex(name string, unique bool, columnsExpr string, optW
 	if unique {
 		idx.WriteString("UNIQUE ")
 	}
-	idx.WriteString("INDEX `")
+	idx.WriteString(`INDEX "`)
 	idx.WriteString(name)
-	idx.WriteString("` ")
-	idx.WriteString("ON `")
+	idx.WriteString(`" `)
+	idx.WriteString(`ON "`)
 	idx.WriteString(m.Name)
-	idx.WriteString("` (")
+	idx.WriteString(`" (`)
 	idx.WriteString(columnsExpr)
 	idx.WriteString(")")
 	if optWhereExpr != "" {
@@ -1025,7 +1025,7 @@ func (c *Collection) initTokenKeyField() {
 	// ensure that there is a unique index for the field
 	if _, ok := dbutils.FindSingleColumnUniqueIndex(c.Indexes, FieldNameTokenKey); !ok {
 		c.Indexes = append(c.Indexes, fmt.Sprintf(
-			"CREATE UNIQUE INDEX `%s` ON `%s` (`%s`)",
+			`CREATE UNIQUE INDEX "%s" ON "%s" ("%s")`,
 			c.fieldIndexName(FieldNameTokenKey),
 			c.Name,
 			FieldNameTokenKey,
@@ -1051,7 +1051,7 @@ func (c *Collection) initEmailField() {
 	// ensure that there is a unique index for the email field
 	if _, ok := dbutils.FindSingleColumnUniqueIndex(c.Indexes, FieldNameEmail); !ok {
 		c.Indexes = append(c.Indexes, fmt.Sprintf(
-			"CREATE UNIQUE INDEX `%s` ON `%s` (`%s`) WHERE `%s` != ''",
+			`CREATE UNIQUE INDEX "%s" ON "%s" ("%s") WHERE "%s" != ''`,
 			c.fieldIndexName(FieldNameEmail),
 			c.Name,
 			FieldNameEmail,

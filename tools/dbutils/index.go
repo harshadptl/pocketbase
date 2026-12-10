@@ -9,7 +9,7 @@ import (
 
 var (
 	indexRegex       = regexp.MustCompile(`(?i)\s*create\s+(unique\s+)?\s*index\s*(if\s+not\s+exists\s+)?(\S*)\s+on\s+(\S*)\s*\(([\s\S]*?)\)(?:\s+where\s+([\s\S]*?))?\s*$`)
-	indexColumnRegex = regexp.MustCompile(`(?i)^([\s\S]+?)(?:\s+collate\s+([\w]+))?(?:\s+(asc|desc))?\s*$`)
+	indexColumnRegex = regexp.MustCompile(`(?i)^([\s\S]+?)(?:\s+collate\s+"?([\w]+)"?)?(?:\s+(asc|desc))?\s*$`)
 )
 
 // IndexColumn represents a single parsed SQL index column.
@@ -57,19 +57,17 @@ func (idx Index) Build() string {
 		str.WriteString("IF NOT EXISTS ")
 	}
 
+	str.WriteString(`"`)
+	str.WriteString(strings.ReplaceAll(idx.IndexName, `"`, `""`))
+	str.WriteString(`" `)
+
+	str.WriteString("ON ")
 	if idx.SchemaName != "" {
-		str.WriteString("`")
-		str.WriteString(idx.SchemaName)
-		str.WriteString("`.")
+		str.WriteString(`"` + strings.ReplaceAll(idx.SchemaName, `"`, `""`) + `".`)
 	}
-
-	str.WriteString("`")
-	str.WriteString(idx.IndexName)
-	str.WriteString("` ")
-
-	str.WriteString("ON `")
-	str.WriteString(idx.TableName)
-	str.WriteString("` (")
+	str.WriteString(`"`)
+	str.WriteString(strings.ReplaceAll(idx.TableName, `"`, `""`))
+	str.WriteString(`" (`)
 
 	if len(idx.Columns) > 1 {
 		str.WriteString("\n  ")
@@ -91,14 +89,18 @@ func (idx Index) Build() string {
 			str.WriteString(trimmedColName)
 		} else {
 			// regular identifier
-			str.WriteString("`")
-			str.WriteString(trimmedColName)
-			str.WriteString("`")
+			str.WriteString(`"`)
+			str.WriteString(strings.ReplaceAll(trimmedColName, `"`, `""`))
+			str.WriteString(`"`)
 		}
 
 		if col.Collate != "" {
 			str.WriteString(" COLLATE ")
-			str.WriteString(col.Collate)
+			collation := col.Collate
+			if strings.EqualFold(collation, "nocase") {
+				collation = "nocase"
+			}
+			str.WriteString(`"` + strings.ReplaceAll(collation, `"`, `""`) + `"`)
 		}
 
 		if col.Sort != "" {
@@ -158,7 +160,15 @@ func ParseIndex(createIndexExpr string) Index {
 
 	// TableName
 	// ---
-	result.TableName = strings.Trim(matches[4], trimChars)
+	tableTk := tokenizer.NewFromString(matches[4])
+	tableTk.Separators('.')
+	tableParts, _ := tableTk.ScanAll()
+	if len(tableParts) == 2 {
+		result.SchemaName = strings.Trim(tableParts[0], trimChars)
+		result.TableName = strings.Trim(tableParts[1], trimChars)
+	} else {
+		result.TableName = strings.Trim(matches[4], trimChars)
+	}
 
 	// Columns
 	// ---

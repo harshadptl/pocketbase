@@ -560,9 +560,17 @@ func (app *BaseApp) FindAuthRecordByEmail(collectionModelOrIdentifier any, email
 	var expr dbx.Expression
 
 	index, ok := dbutils.FindSingleColumnUniqueIndex(collection.Indexes, FieldNameEmail)
+	for _, definition := range collection.Indexes {
+		candidate := dbutils.ParseIndex(definition)
+		if candidate.Unique && len(candidate.Columns) == 1 && candidate.Columns[0].Name == FieldNameEmail && strings.EqualFold(candidate.Columns[0].Collate, "nocase") {
+			index = candidate
+			ok = true
+			break
+		}
+	}
 	if ok && strings.EqualFold(index.Columns[0].Collate, "nocase") {
 		// case-insensitive search
-		expr = dbx.NewExp("[["+FieldNameEmail+"]] = {:email} COLLATE NOCASE", dbx.Params{"email": email})
+		expr = dbx.NewExp("[["+FieldNameEmail+"]] = {:email} COLLATE "+`"nocase"`+"", dbx.Params{"email": email})
 	} else {
 		expr = dbx.HashExp{FieldNameEmail: email}
 	}

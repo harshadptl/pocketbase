@@ -177,88 +177,42 @@ type App interface {
 	// DB methods
 	// ---------------------------------------------------------------
 
-	// DB returns the default app data.db builder instance.
-	//
-	// To minimize SQLITE_BUSY errors, it automatically routes the
-	// SELECT queries to the underlying concurrent db pool and everything else
-	// to the nonconcurrent one.
-	//
-	// For more finer control over the used connections pools you can
-	// call directly ConcurrentDB() or NonconcurrentDB().
+	// DB returns the main PostgreSQL query builder.
+	// Read and write accessors share a pool and, in transactions, a *dbx.Tx.
 	DB() dbx.Builder
 
-	// ConcurrentDB returns the concurrent app data.db builder instance.
-	//
-	// This method is used mainly internally for executing db read
-	// operations in a concurrent/non-blocking manner.
-	//
-	// Most users should use simply DB() as it will automatically
-	// route the query execution to ConcurrentDB() or NonconcurrentDB().
-	//
-	// In a transaction the ConcurrentDB() and NonconcurrentDB() refer to the same *dbx.TX instance.
+	// ConcurrentDB returns the main PostgreSQL query builder.
+	// Read and write accessors share a pool and, in transactions, a *dbx.Tx.
 	ConcurrentDB() dbx.Builder
 
-	// NonconcurrentDB returns the nonconcurrent app data.db builder instance.
-	//
-	// The returned db instance is limited only to a single open connection,
-	// meaning that it can process only 1 db operation at a time (other queries queue up).
-	//
-	// This method is used mainly internally and in the tests to execute write
-	// (save/delete) db operations as it helps with minimizing the SQLITE_BUSY errors.
-	//
-	// Most users should use simply DB() as it will automatically
-	// route the query execution to ConcurrentDB() or NonconcurrentDB().
-	//
-	// In a transaction the ConcurrentDB() and NonconcurrentDB() refer to the same *dbx.TX instance.
+	// NonconcurrentDB returns the main PostgreSQL query builder.
+	// Read and write accessors share a pool and, in transactions, a *dbx.Tx.
 	NonconcurrentDB() dbx.Builder
 
-	// AuxDB returns the app auxiliary.db builder instance.
-	//
-	// To minimize SQLITE_BUSY errors, it automatically routes the
-	// SELECT queries to the underlying concurrent db pool and everything else
-	// to the nonconcurrent one.
-	//
-	// For more finer control over the used connections pools you can
-	// call directly AuxConcurrentDB() or AuxNonconcurrentDB().
+	// AuxDB returns the auxiliary PostgreSQL query builder.
+	// Read and write accessors share a pool and, in transactions, a *dbx.Tx.
 	AuxDB() dbx.Builder
 
-	// AuxConcurrentDB returns the concurrent app auxiliary.db builder instance.
-	//
-	// This method is used mainly internally for executing db read
-	// operations in a concurrent/non-blocking manner.
-	//
-	// Most users should use simply AuxDB() as it will automatically
-	// route the query execution to AuxConcurrentDB() or AuxNonconcurrentDB().
-	//
-	// In a transaction the AuxConcurrentDB() and AuxNonconcurrentDB() refer to the same *dbx.TX instance.
+	// AuxConcurrentDB returns the auxiliary PostgreSQL query builder.
+	// Read and write accessors share a pool and, in transactions, a *dbx.Tx.
 	AuxConcurrentDB() dbx.Builder
 
-	// AuxNonconcurrentDB returns the nonconcurrent app auxiliary.db builder instance.
-	//
-	// The returned db instance is limited only to a single open connection,
-	// meaning that it can process only 1 db operation at a time (other queries queue up).
-	//
-	// This method is used mainly internally and in the tests to execute write
-	// (save/delete) db operations as it helps with minimizing the SQLITE_BUSY errors.
-	//
-	// Most users should use simply AuxDB() as it will automatically
-	// route the query execution to AuxConcurrentDB() or AuxNonconcurrentDB().
-	//
-	// In a transaction the AuxConcurrentDB() and AuxNonconcurrentDB() refer to the same *dbx.TX instance.
+	// AuxNonconcurrentDB returns the auxiliary PostgreSQL query builder.
+	// Read and write accessors share a pool and, in transactions, a *dbx.Tx.
 	AuxNonconcurrentDB() dbx.Builder
 
 	// HasTable checks if a table (or view) with the provided name exists (case insensitive).
-	// in the data.db.
+	// in the main PostgreSQL schema.
 	HasTable(tableName string) bool
 
 	// AuxHasTable checks if a table (or view) with the provided name exists (case insensitive)
-	// in the auxiliary.db.
+	// in the auxiliary PostgreSQL schema.
 	AuxHasTable(tableName string) bool
 
 	// TableColumns returns all column names of a single table by its name.
 	TableColumns(tableName string) ([]string, error)
 
-	// TableInfo returns the "table_info" pragma result for the specified table.
+	// TableInfo returns PostgreSQL column, default, and primary-key metadata.
 	TableInfo(tableName string) ([]*TableInfoRow, error)
 
 	// TableIndexes returns a name grouped map with all non empty index of the specified table.
@@ -310,19 +264,19 @@ type App interface {
 	// FindRecordByViewFile returns the original Record of the provided view collection file.
 	FindRecordByViewFile(viewCollectionModelOrIdentifier any, fileFieldName string, filename string) (*Record, error)
 
-	// Vacuum executes VACUUM on the data.db in order to reclaim unused data db disk space.
+	// Vacuum runs VACUUM ANALYZE on the main schema tables outside a transaction.
 	Vacuum() error
 
-	// AuxVacuum executes VACUUM on the auxiliary.db in order to reclaim unused auxiliary db disk space.
+	// AuxVacuum runs VACUUM ANALYZE on the auxiliary schema tables outside a transaction.
 	AuxVacuum() error
 
 	// ---------------------------------------------------------------
 
-	// ModelQuery creates a new preconfigured select data.db query with preset
+	// ModelQuery creates a new preconfigured select main PostgreSQL query with preset
 	// SELECT, FROM and other common fields based on the provided model.
 	ModelQuery(model Model) *dbx.SelectQuery
 
-	// AuxModelQuery creates a new preconfigured select auxiliary.db query with preset
+	// AuxModelQuery creates a new preconfigured select auxiliary PostgreSQL query with preset
 	// SELECT, FROM and other common fields based on the provided model.
 	AuxModelQuery(model Model) *dbx.SelectQuery
 

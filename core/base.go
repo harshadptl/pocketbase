@@ -31,10 +31,10 @@ import (
 )
 
 const (
-	DefaultDataMaxOpenConns int           = 120
-	DefaultDataMaxIdleConns int           = 15
-	DefaultAuxMaxOpenConns  int           = 20
-	DefaultAuxMaxIdleConns  int           = 3
+	DefaultDataMaxOpenConns int           = 20
+	DefaultDataMaxIdleConns int           = 5
+	DefaultAuxMaxOpenConns  int           = 5
+	DefaultAuxMaxIdleConns  int           = 2
 	DefaultQueryTimeout     time.Duration = 30 * time.Second
 
 	LocalStorageDirName       string = "storage"
@@ -43,11 +43,6 @@ const (
 	LocalNotifyDirName        string = ".notify"            // optional watched directory that is used as a cross-platform workaround for synchronizing various runtime states between multiple PocketBase instances pointing to the same pb_data
 	LocalTempDirName          string = ".pb_temp_to_delete" // temp pb_data sub directory that will be deleted on each app.Bootstrap()
 
-	// @todo consider removing after backups refactoring
-	lostFoundDirName string = "lost+found"
-
-	dataDBFilename string = "data.db"
-	auxDBFilename  string = "auxiliary.db"
 )
 
 // base dummy context to ensure that it will be different from the other non-app contexts.
@@ -62,10 +57,12 @@ type FilesManager interface {
 }
 
 // DBConnectFunc defines a database connection initialization function.
-type DBConnectFunc func(dbPath string) (*dbx.DB, error)
+type DBConnectFunc func(databaseURL string) (*dbx.DB, error)
 
 // BaseAppConfig defines a BaseApp configuration option
 type BaseAppConfig struct {
+	DatabaseURL      string // PostgreSQL URL; defaults to POCKETBASE_DATABASE_URL.
+	AuxDatabaseURL   string // Optional separate PostgreSQL URL for logs.
 	DBConnect        DBConnectFunc
 	DataDir          string
 	EncryptionEnv    string
@@ -522,6 +519,9 @@ func (app *BaseApp) Bootstrap() error {
 		app.Logger().Warn("OnBootstrap hook didn't fail but the app is still not bootstrapped - maybe missing e.Next()?")
 	}
 
+	if err != nil {
+		_ = app.ClearBootstrap()
+	}
 	return err
 }
 
@@ -576,14 +576,8 @@ func (app *BaseApp) ClearBootstrap() error {
 	})
 }
 
-// DB returns the default app data.db builder instance.
-//
-// To minimize SQLITE_BUSY errors, it automatically routes the
-// SELECT queries to the underlying concurrent db pool and everything
-// else to the nonconcurrent one.
-//
-// For more finer control over the used connections pools you can
-// call directly ConcurrentDB() or NonconcurrentDB().
+// DB returns the main PostgreSQL query builder.
+// Read and write accessors share one pool; within a transaction they share one *dbx.Tx.
 func (app *BaseApp) DB() dbx.Builder {
 	// transactional or both are nil
 	if app.concurrentDB == app.nonconcurrentDB {
@@ -596,43 +590,20 @@ func (app *BaseApp) DB() dbx.Builder {
 	}
 }
 
-// ConcurrentDB returns the concurrent app data.db builder instance.
-//
-// This method is used mainly internally for executing db read
-// operations in a concurrent/non-blocking manner.
-//
-// Most users should use simply DB() as it will automatically
-// route the query execution to ConcurrentDB() or NonconcurrentDB().
-//
-// In a transaction the ConcurrentDB() and NonconcurrentDB() refer to the same *dbx.TX instance.
+// ConcurrentDB returns the main PostgreSQL query builder.
+// Read and write accessors share one pool; within a transaction they share one *dbx.Tx.
 func (app *BaseApp) ConcurrentDB() dbx.Builder {
 	return app.concurrentDB
 }
 
-// NonconcurrentDB returns the nonconcurrent app data.db builder instance.
-//
-// The returned db instance is limited only to a single open connection,
-// meaning that it can process only 1 db operation at a time (other queries queue up).
-//
-// This method is used mainly internally and in the tests to execute write
-// (save/delete) db operations as it helps with minimizing the SQLITE_BUSY errors.
-//
-// Most users should use simply DB() as it will automatically
-// route the query execution to ConcurrentDB() or NonconcurrentDB().
-//
-// In a transaction the ConcurrentDB() and NonconcurrentDB() refer to the same *dbx.TX instance.
+// NonconcurrentDB returns the main PostgreSQL query builder.
+// Read and write accessors share one pool; within a transaction they share one *dbx.Tx.
 func (app *BaseApp) NonconcurrentDB() dbx.Builder {
 	return app.nonconcurrentDB
 }
 
-// AuxDB returns the app auxiliary.db builder instance.
-//
-// To minimize SQLITE_BUSY errors, it automatically routes the
-// SELECT queries to the underlying concurrent db pool and everything
-// else to the nonconcurrent one.
-//
-// For more finer control over the used connections pools you can
-// call directly AuxConcurrentDB() or AuxNonconcurrentDB().
+// AuxDB returns the auxiliary PostgreSQL query builder.
+// Read and write accessors share one pool; within a transaction they share one *dbx.Tx.
 func (app *BaseApp) AuxDB() dbx.Builder {
 	// transactional or both are nil
 	if app.auxConcurrentDB == app.auxNonconcurrentDB {
@@ -645,31 +616,14 @@ func (app *BaseApp) AuxDB() dbx.Builder {
 	}
 }
 
-// AuxConcurrentDB returns the concurrent app auxiliary.db builder instance.
-//
-// This method is used mainly internally for executing db read
-// operations in a concurrent/non-blocking manner.
-//
-// Most users should use simply AuxDB() as it will automatically
-// route the query execution to AuxConcurrentDB() or AuxNonconcurrentDB().
-//
-// In a transaction the AuxConcurrentDB() and AuxNonconcurrentDB() refer to the same *dbx.TX instance.
+// AuxConcurrentDB returns the auxiliary PostgreSQL query builder.
+// Read and write accessors share one pool; within a transaction they share one *dbx.Tx.
 func (app *BaseApp) AuxConcurrentDB() dbx.Builder {
 	return app.auxConcurrentDB
 }
 
-// AuxNonconcurrentDB returns the nonconcurrent app auxiliary.db builder instance.
-//
-// The returned db instance is limited only to a single open connection,
-// meaning that it can process only 1 db operation at a time (other queries queue up).
-//
-// This method is used mainly internally and in the tests to execute write
-// (save/delete) db operations as it helps with minimizing the SQLITE_BUSY errors.
-//
-// Most users should use simply AuxDB() as it will automatically
-// route the query execution to AuxConcurrentDB() or AuxNonconcurrentDB().
-//
-// In a transaction the AuxConcurrentDB() and AuxNonconcurrentDB() refer to the same *dbx.TX instance.
+// AuxNonconcurrentDB returns the auxiliary PostgreSQL query builder.
+// Read and write accessors share one pool; within a transaction they share one *dbx.Tx.
 func (app *BaseApp) AuxNonconcurrentDB() dbx.Builder {
 	return app.auxNonconcurrentDB
 }
@@ -1327,7 +1281,10 @@ func (app *BaseApp) OnBatchRequest() *hook.Hook[*BatchRequestEvent] {
 // -------------------------------------------------------------------
 
 func (app *BaseApp) initDataDB() error {
-	dbPath := filepath.Join(app.DataDir(), dataDBFilename)
+	dbPath, err := postgresDatabaseURL(app.config.DatabaseURL, "POCKETBASE_DATABASE_URL", "pb_data")
+	if err != nil {
+		return err
+	}
 
 	concurrentDB, err := app.config.DBConnect(dbPath)
 	if err != nil {
@@ -1338,14 +1295,7 @@ func (app *BaseApp) initDataDB() error {
 	concurrentDB.DB().SetMaxIdleConns(app.config.DataMaxIdleConns)
 	concurrentDB.DB().SetConnMaxIdleTime(3 * time.Minute)
 
-	nonconcurrentDB, err := app.config.DBConnect(dbPath)
-	if err != nil {
-		return err
-	}
-	nonconcurrentDB = nonconcurrentDB.WithContext(app.Context())
-	nonconcurrentDB.DB().SetMaxOpenConns(1)
-	nonconcurrentDB.DB().SetMaxIdleConns(1)
-	nonconcurrentDB.DB().SetConnMaxIdleTime(3 * time.Minute)
+	nonconcurrentDB := concurrentDB
 
 	if app.IsDev() {
 		nonconcurrentDB.QueryLogFunc = func(ctx context.Context, t time.Duration, sql string, rows *sql.Rows, err error) {
@@ -1389,9 +1339,10 @@ func normalizeSQLLog(sql string) string {
 }
 
 func (app *BaseApp) initAuxDB() error {
-	// note: renamed to "auxiliary" because "aux" is a reserved Windows filename
-	// (see https://ganigeorgiev.com/pocketbase/discussions/5607)
-	dbPath := filepath.Join(app.DataDir(), auxDBFilename)
+	dbPath, err := postgresAuxDatabaseURL(app.config.DatabaseURL, app.config.AuxDatabaseURL)
+	if err != nil {
+		return err
+	}
 
 	concurrentDB, err := app.config.DBConnect(dbPath)
 	if err != nil {
@@ -1402,14 +1353,7 @@ func (app *BaseApp) initAuxDB() error {
 	concurrentDB.DB().SetMaxIdleConns(app.config.AuxMaxIdleConns)
 	concurrentDB.DB().SetConnMaxIdleTime(3 * time.Minute)
 
-	nonconcurrentDB, err := app.config.DBConnect(dbPath)
-	if err != nil {
-		return err
-	}
-	nonconcurrentDB = nonconcurrentDB.WithContext(app.Context())
-	nonconcurrentDB.DB().SetMaxOpenConns(1)
-	nonconcurrentDB.DB().SetMaxIdleConns(1)
-	nonconcurrentDB.DB().SetConnMaxIdleTime(3 * time.Minute)
+	nonconcurrentDB := concurrentDB
 
 	app.auxConcurrentDB = concurrentDB
 	app.auxNonconcurrentDB = nonconcurrentDB
@@ -1523,22 +1467,7 @@ func (app *BaseApp) registerBaseHooks() {
 		Priority: 999,
 	})
 
-	app.Cron().Add("__pbDBOptimize__", "0 0 * * *", func() {
-		_, execErr := app.NonconcurrentDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute()
-		if execErr != nil {
-			app.Logger().Warn("Failed to run periodic PRAGMA wal_checkpoint for the main DB", slog.String("error", execErr.Error()))
-		}
-
-		_, execErr = app.AuxNonconcurrentDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute()
-		if execErr != nil {
-			app.Logger().Warn("Failed to run periodic PRAGMA wal_checkpoint for the auxiliary DB", slog.String("error", execErr.Error()))
-		}
-
-		_, execErr = app.NonconcurrentDB().NewQuery("PRAGMA optimize").Execute()
-		if execErr != nil {
-			app.Logger().Warn("Failed to run periodic PRAGMA optimize", slog.String("error", execErr.Error()))
-		}
-	})
+	// PostgreSQL autovacuum manages checkpoints and routine optimization.
 
 	app.registerSettingsHooks()
 	app.registerAutobackupHooks()
@@ -1757,12 +1686,6 @@ func (app *BaseApp) initLogger() error {
 			}
 		}
 
-		// force a checkpoint to minimize the risk of excessive wal file
-		// growth due to slower delete or vacuum
-		_, err = app.AuxNonconcurrentDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute()
-		if err != nil {
-			app.Logger().Warn("Failed to run PRAGMA wal_checkpoint after logs cleanup", "error", err)
-		}
 	})
 
 	return nil

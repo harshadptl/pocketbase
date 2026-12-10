@@ -163,7 +163,7 @@ func (f *TextField) ColumnType(app App) string {
 		// note: the default is just a last resort fallback to avoid empty
 		// string values in case the record was inserted with raw sql and
 		// it is not actually used when operating with the db abstraction
-		return "TEXT PRIMARY KEY DEFAULT ('r'||lower(hex(randomblob(7)))) NOT NULL"
+		return "TEXT PRIMARY KEY DEFAULT ('r'||substr(replace(gen_random_uuid()::text, '-', ''), 1, 14)) NOT NULL"
 	}
 
 	return "TEXT DEFAULT '' NOT NULL"
@@ -205,7 +205,7 @@ func (f *TextField) ValidateValue(app App, record *Record) error {
 				err := app.ConcurrentDB().
 					Select("(1)").
 					From(record.TableName()).
-					Where(dbx.NewExp("id = {:id} COLLATE NOCASE", dbx.Params{"id": newVal})).
+					Where(dbx.NewExp("LOWER(id) = LOWER({:id})", dbx.Params{"id": newVal})).
 					Limit(1).
 					Row(&exists)
 				if exists > 0 || (err != nil && !errors.Is(err, sql.ErrNoRows)) {

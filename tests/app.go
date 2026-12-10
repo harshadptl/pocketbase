@@ -2,11 +2,17 @@
 package tests
 
 import (
+	"database/sql"
+	"fmt"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/security"
+	"github.com/lib/pq"
 	"io"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -25,7 +31,8 @@ type TestApp struct {
 	// (and how many times) were triggered.
 	EventCalls map[string]int
 
-	TestMailer *TestMailer
+	TestMailer      *TestMailer
+	cleanupDatabase func()
 }
 
 // Cleanup resets the test application state and removes the test
@@ -43,6 +50,11 @@ func (t *TestApp) Cleanup() {
 
 		return e.Next()
 	})
+
+	if t.cleanupDatabase != nil {
+		t.cleanupDatabase()
+		t.cleanupDatabase = nil
+	}
 
 	if t.DataDir() != "" {
 		os.RemoveAll(t.DataDir())
@@ -92,6 +104,40 @@ func NewTestApp(optTestDataDir ...string) (*TestApp, error) {
 //
 // It is the caller's responsibility to call app.Cleanup() when the app is no longer needed.
 func NewTestAppWithConfig(config core.BaseAppConfig) (*TestApp, error) {
+	// Legacy fixtures have not been converted to PostgreSQL. Isolate every test
+	// regardless; never fall back to POCKETBASE_DATABASE_URL (which may be live).
+	dsn := os.Getenv("POCKETBASE_TEST_DATABASE_URL")
+	if dsn == "" {
+		return nil, fmt.Errorf("SQLite fixture tests require porting; set POCKETBASE_TEST_DATABASE_URL only for isolated PostgreSQL tests (see POSTGRESQL.md)")
+	}
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return nil, err
+	}
+	schema := "pb_fixture_" + strings.ToLower(security.RandomString(12))
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	config.DatabaseURL = u.String()
+	q.Set("search_path", schema+"_aux")
+	u.RawQuery = q.Encode()
+	config.AuxDatabaseURL = u.String()
+	admin, err := sql.Open("postgres", dsn)
+	if err != nil {
+		return nil, err
+	}
+	cleanupDB := func() {
+		for _, s := range []string{schema, schema + "_aux"} {
+			admin.Exec("DROP SCHEMA IF EXISTS " + pq.QuoteIdentifier(s) + " CASCADE")
+		}
+		admin.Close()
+	}
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			cleanupDB()
+		}
+	}()
 	if config.DataDir == "" {
 		// fallback to the default test data directory
 		_, currentFile, _, _ := runtime.Caller(0)
@@ -131,9 +177,10 @@ func NewTestAppWithConfig(config core.BaseAppConfig) (*TestApp, error) {
 	app.Settings().Logs.MaxDays = 0
 
 	t := &TestApp{
-		BaseApp:    app,
-		EventCalls: make(map[string]int),
-		TestMailer: &TestMailer{},
+		BaseApp:         app,
+		EventCalls:      make(map[string]int),
+		TestMailer:      &TestMailer{},
+		cleanupDatabase: cleanupDB,
 	}
 
 	t.OnBootstrap().Bind(&hook.Handler[*core.BootstrapEvent]{
@@ -828,6 +875,7 @@ func NewTestAppWithConfig(config core.BaseAppConfig) (*TestApp, error) {
 		Priority: -99999,
 	})
 
+	succeeded = true
 	return t, nil
 }
 

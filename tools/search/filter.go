@@ -183,6 +183,10 @@ func buildResolversExpr(
 	op fexpr.SignOp,
 	right *ResolverResult,
 ) (dbx.Expression, error) {
+	// Never mutate cached resolver results while adapting expression types.
+	l, r := *left, *right
+	left, right = &l, &r
+	normalizePostgresOperands(left, right, op)
 	var expr dbx.Expression
 
 	switch op {
@@ -193,16 +197,16 @@ func buildResolversExpr(
 	case fexpr.SignLike, fexpr.SignAnyLike:
 		// the right side is a column and therefor wrap it with "%" for contains like behavior
 		if len(right.Params) == 0 {
-			expr = dbx.NewExp(fmt.Sprintf("%s LIKE ('%%' || %s || '%%') ESCAPE '\\'", left.Identifier, right.Identifier), left.Params)
+			expr = dbx.NewExp(fmt.Sprintf("%s ILIKE ('%%' || %s || '%%') ESCAPE '\\'", left.Identifier, right.Identifier), left.Params)
 		} else {
-			expr = dbx.NewExp(fmt.Sprintf("%s LIKE %s ESCAPE '\\'", left.Identifier, right.Identifier), mergeParams(left.Params, wrapLikeParams(right.Params)))
+			expr = dbx.NewExp(fmt.Sprintf("%s ILIKE %s ESCAPE '\\'", left.Identifier, right.Identifier), mergeParams(left.Params, wrapLikeParams(right.Params)))
 		}
 	case fexpr.SignNlike, fexpr.SignAnyNlike:
 		// the right side is a column and therefor wrap it with "%" for not-contains like behavior
 		if len(right.Params) == 0 {
-			expr = dbx.NewExp(fmt.Sprintf("%s NOT LIKE ('%%' || %s || '%%') ESCAPE '\\'", left.Identifier, right.Identifier), left.Params)
+			expr = dbx.NewExp(fmt.Sprintf("%s NOT ILIKE ('%%' || %s || '%%') ESCAPE '\\'", left.Identifier, right.Identifier), left.Params)
 		} else {
-			expr = dbx.NewExp(fmt.Sprintf("%s NOT LIKE %s ESCAPE '\\'", left.Identifier, right.Identifier), mergeParams(left.Params, wrapLikeParams(right.Params)))
+			expr = dbx.NewExp(fmt.Sprintf("%s NOT ILIKE %s ESCAPE '\\'", left.Identifier, right.Identifier), mergeParams(left.Params, wrapLikeParams(right.Params)))
 		}
 	case fexpr.SignLt, fexpr.SignAnyLt:
 		expr = dbx.NewExp(fmt.Sprintf("%s < %s", left.Identifier, right.Identifier), mergeParams(left.Params, right.Params))
@@ -231,6 +235,7 @@ func buildResolversExpr(
 		} else if left.MultiMatchSubQuery != nil {
 			mm := &manyVsOneExpr{
 				nullFallback: left.NullFallback,
+				valueType:    left.ValueType,
 				subQuery:     left.MultiMatchSubQuery,
 				op:           op,
 				otherOperand: right,
@@ -240,6 +245,7 @@ func buildResolversExpr(
 		} else if right.MultiMatchSubQuery != nil {
 			mm := &manyVsOneExpr{
 				nullFallback: right.NullFallback,
+				valueType:    right.ValueType,
 				subQuery:     right.MultiMatchSubQuery,
 				op:           op,
 				otherOperand: left,
@@ -265,9 +271,9 @@ var normalizedIdentifiers = map[string]string{
 	// if `null` field is missing, treat `null` identifier as NULL token
 	"null": "NULL",
 	// if `true` field is missing, treat `true` identifier as TRUE token
-	"true": "1",
+	"true": "TRUE",
 	// if `false` field is missing, treat `false` identifier as FALSE token
-	"false": "0",
+	"false": "FALSE",
 }
 
 func resolveToken(token fexpr.Token, fieldResolver FieldResolver) (*ResolverResult, error) {
@@ -339,17 +345,21 @@ func resolveToken(token fexpr.Token, fieldResolver FieldResolver) (*ResolverResu
 // with a seek while the COALESCE will induce a table scan.
 func resolveEqualExpr(equal bool, left, right *ResolverResult) dbx.Expression {
 	equalOp := "="
-	nullEqualOp := "IS"
+	nullEqualOp := "IS NOT DISTINCT FROM"
 	concatOp := "OR"
 	nullExpr := "IS NULL"
 	if !equal {
 		// always use `IS NOT` instead of `!=` because direct non-equal comparisons
 		// to nullable column values that are actually NULL yields to NULL instead of TRUE, eg.:
 		// `'example' != nullableColumn` -> NULL even if nullableColumn row value is NULL
-		equalOp = "IS NOT"
+		equalOp = "IS DISTINCT FROM"
 		nullEqualOp = equalOp
 		concatOp = "AND"
 		nullExpr = "IS NOT NULL"
+	}
+
+	if left.ValueType == "number" || left.ValueType == "bool" || right.ValueType == "number" || right.ValueType == "bool" {
+		return dbx.NewExp(fmt.Sprintf("%s %s %s", left.Identifier, nullEqualOp, right.Identifier), mergeParams(left.Params, right.Params))
 	}
 
 	// no coalesce fallback (eg. compare to a json field)
@@ -652,11 +662,13 @@ func (e *manyVsManyExpr) Build(db *dbx.DB, params dbx.Params) string {
 	whereExpr, buildErr := buildResolversExpr(
 		&ResolverResult{
 			NullFallback: e.left.NullFallback,
+			ValueType:    e.left.ValueType,
 			Identifier:   "[[" + lAlias + ".multiMatchValue]]",
 		},
 		e.op,
 		&ResolverResult{
 			NullFallback: e.right.NullFallback,
+			ValueType:    e.right.ValueType,
 			Identifier:   "[[" + rAlias + ".multiMatchValue]]",
 			// note: the AfterBuild needs to be handled only once and it
 			// doesn't matter whether it is applied on the left or right subquery operand
@@ -669,7 +681,7 @@ func (e *manyVsManyExpr) Build(db *dbx.DB, params dbx.Params) string {
 	}
 
 	return fmt.Sprintf(
-		"NOT EXISTS (SELECT 1 FROM (%s) {{%s}} LEFT JOIN (%s) {{%s}} WHERE %s)",
+		"NOT EXISTS (SELECT 1 FROM (%s) {{%s}} LEFT JOIN LATERAL (%s) {{%s}} ON TRUE WHERE %s)",
 		e.left.MultiMatchSubQuery.Build(db, params),
 		lAlias,
 		e.right.MultiMatchSubQuery.Build(db, params),
@@ -693,6 +705,7 @@ type manyVsOneExpr struct {
 	op           fexpr.SignOp
 	inverse      bool
 	nullFallback NullFallbackPreference
+	valueType    string
 }
 
 // Build converts the expression into a SQL fragment.
@@ -707,12 +720,14 @@ func (e *manyVsOneExpr) Build(db *dbx.DB, params dbx.Params) string {
 
 	r1 := &ResolverResult{
 		NullFallback: e.nullFallback,
+		ValueType:    e.valueType,
 		Identifier:   "[[" + alias + ".multiMatchValue]]",
 		AfterBuild:   dbx.Not, // inverse for the not-exist expression
 	}
 
 	r2 := &ResolverResult{
 		Identifier: e.otherOperand.Identifier,
+		ValueType:  e.otherOperand.ValueType,
 		Params:     e.otherOperand.Params,
 	}
 
@@ -735,4 +750,50 @@ func (e *manyVsOneExpr) Build(db *dbx.DB, params dbx.Params) string {
 		alias,
 		whereExpr.Build(db, params),
 	)
+}
+
+// PostgreSQL is statically typed. JSON paths and array elements are text until
+// their comparison operand supplies a numeric or boolean type.
+func normalizePostgresOperands(left, right *ResolverResult, op fexpr.SignOp) {
+	inferType := func(r *ResolverResult) {
+		if r.ValueType != "" {
+			return
+		}
+		if strings.EqualFold(r.Identifier, "TRUE") || strings.EqualFold(r.Identifier, "FALSE") {
+			r.ValueType = "bool"
+			return
+		}
+		for _, p := range r.Params {
+			switch p.(type) {
+			case bool:
+				r.ValueType = "bool"
+			case float32, float64, int, int32, int64, uint, uint32, uint64:
+				r.ValueType = "number"
+			case string:
+				r.ValueType = "text"
+			}
+		}
+	}
+	inferType(left)
+	inferType(right)
+	castDynamic := func(r, other *ResolverResult) {
+		if r.ValueType != "dynamic" {
+			return
+		}
+		if other.ValueType == "number" {
+			r.Identifier = "pb_number(CAST(" + r.Identifier + " AS text))"
+			r.ValueType = "number"
+		} else if other.ValueType == "bool" {
+			// JSON booleans are returned as the text 'true'/'false'.
+			other.Identifier = "CAST(" + other.Identifier + " AS text)"
+			other.ValueType = "text"
+		}
+	}
+	castDynamic(left, right)
+	castDynamic(right, left)
+	// LIKE accepts text only (and historically worked on numeric fields too).
+	if op == fexpr.SignLike || op == fexpr.SignAnyLike || op == fexpr.SignNlike || op == fexpr.SignAnyNlike {
+		left.Identifier = "CAST(" + left.Identifier + " AS text)"
+		right.Identifier = "CAST(" + right.Identifier + " AS text)"
+	}
 }
